@@ -50,6 +50,7 @@ DWORD gBootImageLen;
 #define F_RESET_Z80           7  // F7
 #define F_VERBOSE_LOG_TOGGLE  8  // F8
 #define F_CHARSET             9  // F9
+#define F_SWAP_DISK          10  // F10
 unsigned char gFunctionRequest;
 
 void LoadInitProg(void);
@@ -299,6 +300,10 @@ void HandleFunctionKey(int Function)
       // cycle national character sets
          vt100_set_charset((vt100_get_charset() + 1) % CHARSET_COUNT);
          LOG("Character set: %s\n",vt100_charset_name(vt100_get_charset()));
+         break;
+
+      case F_SWAP_DISK:
+         SwapDiskMenu();
          break;
    }
 }

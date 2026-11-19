@@ -15,6 +15,7 @@ Features:
 - Function key selection of retro green or amber screen, or normal screen modes
 - Function key selection of national character sets (US ASCII, German DIN 66003)
 - Function key selection of retro or normal control key placement
+- Runtime swapping of disk images from a function key
 - RISC-V I/O co-processor
 - No soldering required!
 
@@ -94,6 +95,14 @@ like the terminals of the era, so national characters replace a few of the
 less common symbols, as defined by ISO 646.  The German set (DIN 66003) 
 displays `@ [ \ ] { | } ~` as `§ Ä Ö Ü ä ö ü ß`.  Characters already on the
 screen are not redrawn when the character set changes.
+
+F10 brings up a menu to swap a disk image into a mounted drive without a
+power cycle (z80pack mode only).  It lists the mounted drives and the other
+DRIVE?.DSK images on the USB drive and lets you replace any drive A: .. P:.
+Swapping a data drive (B: .. P:) holds it read-only until CP/M re-logs the
+new disk; the firmware sends a Ctrl-C to warm-boot CP/M for you, so run the
+swap from the CP/M prompt (A>).  Swapping the system drive A: reboots CP/M
+onto the new disk, which must be bootable.
 
 ## HW Requirements
 
