@@ -33,6 +33,7 @@
 #include "cpm_io.h"
 #include "vt100.h"
 #include "rtc.h"
+#include "fwinfo.h"
 
 // #define LOG_TO_SERIAL
 // #define LOG_TO_BOTH
@@ -51,11 +52,13 @@ DWORD gBootImageLen;
 #define F_VERBOSE_LOG_TOGGLE  8  // F8
 #define F_CHARSET             9  // F9
 #define F_SWAP_DISK          10  // F10
+#define F_UPDATE             11  // F11
 unsigned char gFunctionRequest;
 unsigned char gInFunctionKey;   // guard: prevent re-entrant F-key dispatch
 
 void LoadInitProg(void);
 void HandleFunctionKey(int Function);
+void FlashUpdateMenu(void);
 
 void irq_handler(uint32_t pc) 
 {
@@ -87,7 +90,16 @@ void main()
 
    vt100_init();
    ALOG_R("Pano Logic G1, Z80 @ 25 Mhz, PicoRV32 @ 25MHz\n");
-   ALOG_R("Compiled " __DATE__ " " __TIME__ "\n\n");
+   ALOG_R("Firmware %s, built %s\n",gFwInfo.version,gFwInfo.built);
+   {
+      uint32_t BuildId = FpgaBuildId();
+      char BitBuilt[24];
+      if(BuildId != 0) {
+         FormatBuildId(BuildId,BitBuilt);
+         ALOG_R("Bitstream built %s\n",BitBuilt);
+      }
+   }
+   ALOG_R("\n");
 
    gCapsLockSwap = 1;
    StartMs[0] = ticks_ms();
@@ -305,6 +317,11 @@ void HandleFunctionKey(int Function)
 
       case F_SWAP_DISK:
          SwapDiskMenu();
+         break;
+
+      case F_UPDATE:
+      // update firmware/bitstream from USB
+         FlashUpdateMenu();
          break;
    }
 }
