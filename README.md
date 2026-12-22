@@ -24,26 +24,21 @@ Features:
 Panologic was a Bay Area startup that manufactured tiny thin clients that 
 were connected to a central server.  The Pano devices have a Ethernet 
 interface, a few USB ports, audio input and output ports, and one or two 
-video ports.  
-
-The first generation (G1) Pano was based on the largest Xilinx Spartan-3E 
-family chip and supported a single VGA monitor.  
-
-The second generation (G2) supported two DVI monitors.  Revision A and B 
-of the G2 devices were based on the Spartan-6 LX150 which is the largest 
-chip in the family.  The revision C G2 device is based on the smaller 
-LX100 device which is still quite large by hobbist standards.  
+video ports and a huge Xilinx FPGA.
 
 Unfortunately for Panologic, but fortunate for FPGA hobbyists Panologic 
 went out of business in 2012.  Shortly thereafter **TONS** of both new and 
 used Panologic devices started showing up on ebay for very little money 
-since they were pretty much useless without support.  Even today (Aug
-2020) both versions of the Panologic devices are still readily available 
-on ebay for little. 
+since they were pretty much useless without support.  Even today (Dec
+2026) Pano logic devices are still readily available on ebay for little. 
 
 ![Pile of Panos](./assets/pano_pile.png) 
 
-Tom Verbeure has spent a lot of time reverse engineering the Panologic 
+See the Pano Hacker's [WIKI](https://github.com/tomverbeure/panologic-g2/wiki) for more information.
+
+## Project Origins
+
+Tom Verbeure  spent a lot of time reverse engineering the Panologic 
 devices and created an absolute mind blowing raytracing demo that runs on a 
 G1 device.  It was the [Hackaday article](https://hackaday.com/2018/12/07/racing-the-beam-on-a-thin-client-in-fpgas/) article on his project that originally 
 attracted my attention to the Pano hacking scene.  
