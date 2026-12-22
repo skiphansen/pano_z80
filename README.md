@@ -54,6 +54,12 @@ execute code on a soft processor directly from the SPI flash.
 
 This project was derived directly from his [Verilog Boy](https://hackaday.io/project/57660-verilogboy-gameboy-on-fpga) project.
 
+## Support and Community
+
+If you have any questions about this project or Pano hacking in general please join use on [Discord](https://discord.gg/DsxYY4Mxjz) and someone will probably be able to help you or at least sympathize.
+
+If you find bug or have a feature request please feel free to create an [issue](https://github.com/skiphansen/pano_z80/issues).
+
 ## Disk I/O
 ![ ](./assets/thumb.png  "SanDisk Cruzer")
 
