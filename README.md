@@ -19,6 +19,9 @@ Features:
 - RISC-V I/O co-processor
 - No soldering required!
 
+For a description of how it works internally, including a block diagram of the
+RTL, see the [high level design](docs/DESIGN.md).
+
 ## What is a Panologic device and why do I care?
 
 Panologic was a Bay Area startup that manufactured tiny thin clients that 
