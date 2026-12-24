@@ -42,6 +42,7 @@
 #define VRAM              *((volatile uint32_t *)VRAM_ADR)
 #define dly_tap           *((volatile uint32_t *)DLY_TAP_ADR)
 #define leds              *((volatile uint32_t *)LEDS_ADR)
+#define UART_RX_VALID      0x100    // read: bits 7:0 are a received character
 #define LED_RED            0x1
 #define LED_GREEN          0x2
 #define LED_BLUE           0x4
@@ -109,6 +110,7 @@ void HandleIoOut(uint8_t IoPort,uint8_t Data);
 void Z80MemTest(void);
 void LoadDefaultBoot(void);
 void UartPutc(char c);
+void SerialPoll(void);
 void PrintfPutc(char c);
 void FlushWriteCache(void);
 void IdlePoll(void);

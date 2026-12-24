@@ -42,6 +42,7 @@
 #include "misc.h"
 #include "rtc.h"
 #include "messages.h"
+#include "fwinfo.h"
 
 // #define DEBUG_LOGGING
 // #define LOG_TO_BOTH
@@ -773,6 +774,26 @@ void LoadDefaultBoot()
 void UartPutc(char c)
 {
    uart = (uint32_t) c;
+}
+
+// Characters received by the UART are console input, the same as those typed on
+// the USB keyboard.  What does not fit in the keyboard queue stays in the
+// UART's FIFO (16 characters) until there is room.
+void SerialPoll()
+{
+   static int HaveRx = -1;
+   uint32_t Data;
+
+   if(HaveRx < 0) {
+      HaveRx = (FpgaFeatures() & FPGA_FEATURE_UART_RX) != 0;
+   }
+   while(HaveRx && !usb_kbd_full()) {
+      Data = uart;
+      if(!(Data & UART_RX_VALID)) {
+         break;
+      }
+      usb_kbd_inject((char) Data);
+   }
 }
 
 void LogPutc(char c,void *arg)

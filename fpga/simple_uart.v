@@ -21,7 +21,10 @@ module simple_uart(
     //localparam UART_DIV = 10'd433;
 
     // 50MHz 230400 / 25MHz 115200: 217 - 1
-    localparam UART_DIV = 10'd216;
+    //localparam UART_DIV = 10'd216;
+
+    // 25MHz 921600: 27 - 1 (925926 baud, 0.5% fast)
+    localparam UART_DIV = 10'd26;
 
     reg [9:0] counter;
     reg [3:0] tx_count;

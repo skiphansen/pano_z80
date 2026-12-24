@@ -211,6 +211,18 @@ The setup menu also updates the FPGA bitstream and the RISC-V firmware from
 the USB drive, without a JTAG programmer.  See
 [Updating from USB](#updating-from-usb).
 
+## Serial port
+
+The Pano has a serial port on the VGA connector: 921600 baud, 8N1, 3.3 volt
+levels, transmit on pin 12 (SDA) and receive on pin 15 (SCL).  The firmware's
+messages are sent to it.  Characters it receives are treated as if they had
+been typed on the USB keyboard, by CP/M as well as by the firmware's prompts
+and menus.  The function keys are only available on the USB keyboard, and the
+output of CP/M programs only goes to the monitor.
+
+Receiving needs a bitstream that has it (built from this source).  There is no
+flow control, so characters can be lost when a lot of text is sent at once.
+
 ## Updating from USB
 
 Once a Pano is running this firmware, future bitstream and firmware updates can
@@ -616,14 +628,9 @@ and RISC-V firmware.
 
 ### RISC-V firmware debugging
 
-The RTL hardware includes a output only UART which can be used for debug 
-output while debugging RISC-V firmware.   The debug serial port's format is 
-115200-n-8-1.
-
-Moderate soldering skills or good clip leads are needed to connect a 3.3V 
-compatible serial port to the LED.  The LED trace is fairly easy to access,
-please refer to my [pano_man](https://github.com/skiphansen/pano_man#gpio-joystick-interface)
-documentation for the location.
+The RTL hardware includes a UART which can be used for debug output while 
+debugging RISC-V firmware.  It is on the VGA connector, see 
+[Serial port](#serial-port).  A 3.3V compatible serial port is needed.
 
 The log.h header includes several macros to make debugging easier.  Please refer
 to the source for details.

@@ -41,6 +41,10 @@ uint32_t FpgaBuildId(void);
                                            * block mosaic glyphs C0-CF, D0 */
 #define FPGA_FEATURE_SOUND       0x0002u  /* the beeper (port 32h) on the audio
                                            * codec, and the Z80 speed register */
+#define FPGA_FEATURE_UART_RX     0x0004u  /* UART receiver: a read of the UART
+                                           * register returns a character.  On
+                                           * a bitstream without it, a read
+                                           * transmits one. */
 uint32_t FpgaFeatures(void);
 
 /* Is this a usable build ID?  (0 and 0xFFFFFFFF both mean "not set") */
