@@ -214,6 +214,7 @@ void main()
       }
 
       do {
+         SerialPoll();  // its FIFO is short, and this loop can take a while
          IoState = z80_io_state;
 
          if(LastIoState != IoState) {
@@ -337,6 +338,7 @@ void IdlePoll()
    rtc_poll();
    SoundPoll();
    usb_event_poll();
+   SerialPoll();
    if(gWriteFlushTimeout != 0 && ticks_ms() >= gWriteFlushTimeout) {
       gWriteFlushTimeout = 0;
       FlushWriteCache();

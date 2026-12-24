@@ -262,6 +262,9 @@ int drv_usb_kbd_init(void);
 int usb_kbd_deregister(void);
 int usb_kbd_testc(void);
 
+/* true if there is no room in the keyboard queue */
+int usb_kbd_full(void);
+
 /* Keyboard layouts, see usb_kbd.c */
 int KbdLayoutCount(void);
 void KbdLayoutSet(int Layout);

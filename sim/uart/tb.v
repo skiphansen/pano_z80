@@ -14,7 +14,7 @@ module tb;
         .rxd(loop ? txd : rxd_drv));
 
     integer i, errors = 0;
-    real bit_ns = 8680.6;
+    real bit_ns = 1085.07;
 
     task send(input [7:0] c, input stop);
         integer k;
@@ -59,12 +59,12 @@ module tb;
         send(8'h55, 1); send(8'hA3, 1); send(8'h00, 1); send(8'hFF, 1);
         read(9'h155); read(9'h1A3); read(9'h100); read(9'h1FF); read(9'h000);
         $display("receive done");
-        bit_ns = 8680.6 * 1.03; send(8'h96, 1); send(8'h69, 1); #20000;
-        bit_ns = 8680.6 * 0.97; send(8'hC5, 1); send(8'h3A, 1); #20000;
-        bit_ns = 8680.6;
+        bit_ns = 1085.07 * 1.03; send(8'h96, 1); send(8'h69, 1); #20000;
+        bit_ns = 1085.07 * 0.97; send(8'hC5, 1); send(8'h3A, 1); #20000;
+        bit_ns = 1085.07;
         read(9'h196); read(9'h169); read(9'h1C5); read(9'h13A);
         $display("+-3%% baud rate done");
-        rxd_drv = 0; #1000 rxd_drv = 1; #100000;    // glitch
+        rxd_drv = 0; #200 rxd_drv = 1; #100000;     // glitch
         send(8'h12, 0); #20000;                     // no stop bit
         read(9'h000);
         send(8'h34, 1); read(9'h134);

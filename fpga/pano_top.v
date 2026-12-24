@@ -869,7 +869,10 @@ module pano_top #(
     // cell in inverse video.  (This memory is built from LUTs - the block
     // RAMs are all taken - so the ninth bit costs a few hundred of those.)
     wire [8:0] vram_dout;
-    wire [11:0] rd_addr = dbg_y * 80 + dbg_x;
+    // dbg_y * 80 + dbg_x.  Written with adders because the hardware multiplier
+    // is too slow here: the address has half a clock to get through the RAM.
+    wire [7:0] dbg_y_x5 = {1'b0, dbg_y, 2'b00} + {3'b000, dbg_y};
+    wire [11:0] rd_addr = {dbg_y_x5, 4'b0000} + {5'b00000, dbg_x};
     dualport_ram #(.WIDTH(9)) vram(
         .clka(clk_rv),
         .wea(vram_wea),
