@@ -722,7 +722,7 @@ module pano_top #(
         .wstrb(uart_valid),
         .ready(uart_ready),
         .dat(mem_wdata[7:0]),
-        .txd(LED_BLUE)
+        .txd(VGA_SDA)
     );
 
     // GPIO
@@ -852,7 +852,7 @@ module pano_top #(
     assign VGA_VSYNC = vga_vs;
     assign VGA_HSYNC = vga_hs;
     
-    assign VGA_SDA = 1'bz;
+    // assign VGA_SDA = 1'bz;
     //assign VGA_SCL = 1'bz;
     
     wire vram_wea = (vram_valid && (mem_wstrb != 0)) ? 1'b1 : 1'b0;
@@ -927,7 +927,7 @@ module pano_top #(
     
     // ----------------------------------------------------------------------
     // LED 
-//    assign LED_BLUE = !led_blue;
+    assign LED_BLUE = !led_blue;
     assign LED_RED = !led_red;
     assign LED_GREEN = !led_green;
     
