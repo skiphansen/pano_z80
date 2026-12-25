@@ -39,6 +39,9 @@ extern uint8_t gDumpPtd;
 
 interrupt_transfer_t registered_transfers[MAX_REG_INT_TRANSFER_NUM];
 
+static uint32_t int_active;     // interrupt PTDs the chip is working on
+static void isp_int_stop(int id);
+
 // Define the interrupts that the driver will handle
 #define ISP_INT_MASK  0x00000080
 
@@ -366,7 +369,9 @@ isp_result_t isp_transfer(ptd_type_t ptd_type, usb_speed_t speed,
             isp_write_dword(reg_ptd_lastptd, 0x00000001);
 
             // Indicate ATL PTD is filled, start process
-            isp_write_dword(ISP_BUFFER_STATUS, buffer_status_filled);
+            // (and keep the pending interrupt transfers going)
+            isp_write_dword(ISP_BUFFER_STATUS, buffer_status_filled |
+                    (int_active ? ISP_BUFFER_STATUS_INT_FILLED : 0));
 
             #ifdef ISP_IRQ_DRIVEN
             // If the transfer is a interrupt transfer, stop here.
@@ -377,14 +382,13 @@ isp_result_t isp_transfer(ptd_type_t ptd_type, usb_speed_t speed,
         
         // Wait for the PTD to complete.
         //
-        // Interrupt and control endpoints keep the short fixed window (an idle
-        // keyboard poll has to return quickly).  A BULK PTD that is not done
-        // yet is not an error, though: the chip is still retrying a device
-        // that is NAKing - busy, or answering PING with NAK on a high-speed
-        // OUT - so keep waiting until the caller's transfer timeout runs out.
-        // Giving up after ~10 ms made any mass-storage device that needs
-        // longer than that to accept a command or produce data fail with a
-        // bogus "CRC error" (status 0x20), with no retry.
+        // Control endpoints keep the short fixed window.  A BULK PTD that is
+        // not done yet is not an error, though: the chip is still retrying a
+        // device that is NAKing - busy, or answering PING with NAK on a
+        // high-speed OUT - so keep waiting until the caller's transfer timeout
+        // runs out.  Giving up after ~10 ms made any mass-storage device that
+        // needs longer than that to accept a command or produce data fail with
+        // a bogus "CRC error" (status 0x20), with no retry.
         uint32_t donemap;
         uint32_t check_count = 0;
         do {
@@ -660,9 +664,7 @@ static int isp_submit(
    /* NOTE: this returns 0 whenever the transfer was processed at all, even if
     * it failed - the real outcome is in dev->status, and every caller must
     * check that (usb_bulk_msg and usb_control_msg do).  Do not "fix" this to
-    * return -1 on error: isp_poll_no_irq() relies on a 0 return to run the
-    * keyboard handler on every poll, including polls the keyboard NAKs, which
-    * is what drives key auto-repeat. */
+    * return -1 on error without checking the callers. */
    return(dev->status != USB_ST_NOT_PROC) ? 0 : -1;
 }
 
@@ -910,7 +912,11 @@ void isp_register_transfer(struct usb_device *dev, unsigned long pipe,
             registered_transfers[i].device = dev;
             registered_transfers[i].pipe = pipe;
             registered_transfers[i].buffer = buffer;
-            registered_transfers[i].length = transfer_len;
+            registered_transfers[i].length =
+                    (transfer_len > INT_PAYLOAD_SIZE) ? INT_PAYLOAD_SIZE : transfer_len;
+            registered_transfers[i].act_len = 0;
+            registered_transfers[i].handler_time = ticks_ms();
+            registered_transfers[i].errors = 0;
             registered_transfers[i].state = STATE_SCHEDULED;
             LOG("New interrupt transfer registered.\n");
             break;
@@ -921,6 +927,7 @@ void isp_register_transfer(struct usb_device *dev, unsigned long pipe,
 void isp_deregister_transfer(struct usb_device *device) {
     for (int i = 0; i < MAX_REG_INT_TRANSFER_NUM; i++) {
         if (registered_transfers[i].device == device) {
+            isp_int_stop(i);
             registered_transfers[i].device = NULL;
             break;
         }
@@ -1006,17 +1013,115 @@ void isp_isr(void) {
     }
 }
 
+// Interrupt transfers are not waited for.  isp_int_start() hands the transfer
+// to the chip, which keeps asking the device until it has data (a NAK does not
+// end an interrupt PTD), and isp_int_done() looks whether it has finished.
+// Entry i of registered_transfers uses interrupt PTD i.
+#define INT_PTD_ADDRESS(i)      (MEM_INT_BASE + (i) * (PTD_SIZE_BYTE / 8))
+#define INT_PAYLOAD_ADDRESS(i)  (MEM_INT_PAYLOAD_BASE + (i) * (INT_PAYLOAD_SIZE / 8))
+
+static uint32_t int_done;       // done bits read but not handled yet
+
+static void isp_int_start(int id) {
+    interrupt_transfer_t *t = &registered_transfers[id];
+    struct usb_device *dev = t->device;
+    uint32_t ep = usb_pipeendpoint(t->pipe);
+    uint32_t parent_address = (dev->parent != NULL) ? dev->parent->devnum : 0;
+    uint32_t ptd[PTD_SIZE_DWORD];
+
+    isp_build_header((usb_speed_t)usb_pipespeed(t->pipe), TOKEN_IN,
+            usb_pipedevice(t->pipe), dev->portnr, parent_address,
+            usb_gettoggle(dev, ep, 0), EP_INTERRUPT, ep, ptd,
+            INT_PAYLOAD_ADDRESS(id), t->length, usb_maxpacket(dev, t->pipe));
+
+    // Reading the done map clears it: drop what is left of an old transfer
+    int_done |= isp_read_dword(ISP_INT_PTD_DONEMAP);
+    int_done &= ~(1u << id);
+
+    isp_write_memory(INT_PTD_ADDRESS(id), ptd, PTD_SIZE_BYTE);
+    int_active |= 1u << id;
+    isp_write_dword(ISP_INT_PTD_SKIPMAP, ~int_active);
+    isp_write_dword(ISP_INT_PTD_LASTPTD, 1u << (MAX_REG_INT_TRANSFER_NUM - 1));
+    isp_write_dword(ISP_BUFFER_STATUS,
+            ISP_BUFFER_STATUS_INT_FILLED | ISP_BUFFER_STATUS_ATL_FILLED);
+}
+
+static void isp_int_stop(int id) {
+    int_active &= ~(1u << id);
+    isp_write_dword(ISP_INT_PTD_SKIPMAP, ~int_active);
+}
+
+// Collect a finished transfer.  Returns true if it brought a report that
+// differs from the previous one.
+static int isp_int_done(int id) {
+    interrupt_transfer_t *t = &registered_transfers[id];
+    struct usb_device *dev = t->device;
+    uint32_t ptd[PTD_SIZE_DWORD];
+    uint32_t data[INT_PAYLOAD_SIZE / 4];
+    uint8_t *report = (uint8_t *)data;
+    uint8_t *buffer = t->buffer;
+    int length;
+    int changed;
+
+    isp_read_memory(INT_PTD_ADDRESS(id), ptd, PTD_SIZE_BYTE);
+    int_done &= ~(1u << id);
+    isp_int_stop(id);
+
+    // Active, halted, babble or error: try again with the same toggle
+    if (ptd[3] & 0xF0000000) {
+        LOG("interrupt transfer %d failed: 0x%x\n", id, ptd[3]);
+        t->retry_time = ticks_ms();
+        t->errors++;
+        return 0;
+    }
+    t->errors = 0;
+    usb_settoggle(dev, usb_pipeendpoint(t->pipe), 0, (ptd[3] >> 25) & 0x1);
+
+    length = ptd[3] & ((usb_pipespeed(t->pipe) == SPEED_HIGH) ? 0x7FFF : 0x0FFF);
+    if (length > t->length)
+        length = t->length;
+    changed = length != t->act_len;
+    t->act_len = length;
+    if (length > 0)
+        isp_read_memory(INT_PAYLOAD_ADDRESS(id), data, length);
+    for (int i = 0; i < length; i++) {
+        if (buffer[i] != report[i]) {
+            buffer[i] = report[i];
+            changed = 1;
+        }
+    }
+    return changed;
+}
+
+// Never waits for a device.  The handler runs at once for a new report, and
+// otherwise every INT_HANDLER_MS: the keyboard counts these calls for its key
+// auto-repeat.
 void isp_poll_no_irq(void) {
+    uint32_t now = ticks_ms();
+
+    if (int_active & ~int_done)
+        int_done |= isp_read_dword(ISP_INT_PTD_DONEMAP);
+
     for (int i = 0; i < MAX_REG_INT_TRANSFER_NUM; i++) {
-        if (registered_transfers[i].device != NULL) {
-            // JUST POLL THIS
-            int result = isp_submit(registered_transfers[i].device,
-                    registered_transfers[i].pipe, 
-                    registered_transfers[i].buffer, 
-                    registered_transfers[i].length, NULL,0);
-            if (result == 0)
-                registered_transfers[i].device->irq_handle(
-                        registered_transfers[i].device);
+        interrupt_transfer_t *t = &registered_transfers[i];
+        int changed = 0;
+
+        if (t->device == NULL)
+            continue;
+        if (int_active & int_done & (1u << i))
+            changed = isp_int_done(i);
+        // Retry at once after one error, but not without a pause if the
+        // device keeps failing (it may have been unplugged)
+        if (!(int_active & (1u << i)) &&
+                (t->errors < 2 || ticks_ms() - t->retry_time >= INT_RETRY_MS))
+            isp_int_start(i);
+
+        if (changed || now - t->handler_time >= INT_HANDLER_MS) {
+            t->handler_time = now;
+            // Other transfers to the device also set these
+            t->device->act_len = t->act_len;
+            t->device->status = 0;
+            t->device->irq_handle(t->device);
         }
     }
 }
@@ -1035,6 +1140,8 @@ int usb_lowlevel_init(void) {
     // be handled by the stack I guess...)
         registered_transfers[i].device = NULL;
     }
+    int_active = 0;
+    int_done = 0;
     return isp_init();
 }
 

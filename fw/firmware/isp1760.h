@@ -98,6 +98,11 @@
 #define MEM_INT_BASE             0x0080
 #define MEM_ATL_BASE             0x0100
 #define MEM_PAYLOAD_BASE         0x0180
+// Interrupt transfers stay pending while other transfers run, so they need
+// their own payload memory.  A PTD can move 32 KB at most, so the payload
+// above ends well before this (CPU address 0xF000).
+#define MEM_INT_PAYLOAD_BASE     0x1D80
+#define INT_PAYLOAD_SIZE         (64)       // bytes for each transfer
 
 // ISP1760 internal memory address mapped in ISP1760 PIO interface address
 #define MEM_BASE                 0x0400
@@ -110,6 +115,8 @@
 #define STALL_RETRY_NUM          (1000)
 #define NACK_TIMEOUT_MS          (20)
 #define SETUP_TIMEOUT_MS         (10)
+#define INT_HANDLER_MS           (20)   // handler period without new data
+#define INT_RETRY_MS             (10)   // wait between retries after repeated errors
 
 #define MAX_REG_INT_TRANSFER_NUM (2)
 
@@ -173,6 +180,10 @@ typedef struct interrupt_transfer {
     void *buffer;
     int length;
     transfer_state_t state;
+    int act_len;            // length of the last report
+    uint32_t handler_time;  // ticks_ms() when the handler last ran
+    uint32_t retry_time;    // ticks_ms() of the last error
+    int errors;             // errors since the last report
 } interrupt_transfer_t;
 
 int isp_init();
