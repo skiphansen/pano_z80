@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the flash-update simulations and check their results."""
-import subprocess, sys
+import os, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 
 def vvp(image, *plusargs, fix=False):
     cmd = ["vvp", "-n", "build/tb_fix.vvp" if fix else "build/tb.vvp", "+fw=build/%s.hex" % image]
@@ -21,8 +22,9 @@ RUNS = [
      ["REPORT 00202014", "REPORT dead", "cpu_irq_latched=1"], ["REPORT 33330000"]),
     ("negative control: original config_en polarity cannot work", "fw_oldpol", ["+maxcycles=400000"], False,
      ["REPORT 00ffffff", "RDID=0 WREN=0 SE=0 PP=0", "TIMEOUT"], ["REPORT 00202014", "LED <= 2"]),
+    # where exactly it hangs, before or after the first command, is up to the compiler
     ("negative control: compressed code in RAM hangs behind the DDR bridge", "fw_rvc", ["+maxcycles=400000"], False,
-     ["REPORT 11110000", "CPU TRAP", "RDID=0", "config_en=0"], ["REPORT 00202014"]),
+     ["REPORT 11110000", "CPU TRAP", "SE=0 PP=0", "config_en=0"], ["REPORT 00202014"]),
 ]
 
 fails = 0
@@ -34,8 +36,10 @@ print("%-4s %s" % ("ok" if ok else "FAIL", "check_ramtext rejects compressed cod
 if not ok:
     fails += 1
     print("     " + chk.stdout.strip().replace("\n", "\n     "))
-for name, image, args, fix, must, mustnot in RUNS:
-    out = vvp(image, *args, fix=fix)
+# the simulations are independent of each other: one per CPU at a time
+pool = ThreadPoolExecutor(os.cpu_count())
+outputs = pool.map(lambda r: vvp(r[1], *r[2], fix=r[3]), RUNS)
+for (name, image, args, fix, must, mustnot), out in zip(RUNS, outputs):
     ok = all(m in out for m in must) and not any(m in out for m in mustnot)
     print("%-4s %s" % ("ok" if ok else "FAIL", name), flush=True)
     if not ok:
