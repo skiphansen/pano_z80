@@ -22,6 +22,7 @@
 #include "misc.h"
 #include "usb.h"
 #include "isp1760.h"
+#include "fastcode.h"
 #include "isp_roothub.h"
 #include "string.h"
 
@@ -79,7 +80,7 @@ uint32_t isp_addr_cpu_to_mem(uint32_t cpu_address) {
 #define ISP_GET(n)  do { uint32_t l = p[2 * (n)]; \
                          data[n] = (p[2 * (n) + 1] << 16) | l; } while (0)
 
-void isp_write_memory(uint32_t address, uint32_t *data, uint32_t length) {
+FASTCODE void isp_write_memory(uint32_t address, uint32_t *data, uint32_t length) {
     volatile uint32_t *p = (volatile uint32_t *)
             (ISP_BASE_ADDR | (isp_addr_mem_to_cpu(address) << 1));
     uint32_t dwords = (length + 3) >> 2;
@@ -97,7 +98,7 @@ void isp_write_memory(uint32_t address, uint32_t *data, uint32_t length) {
     }
 }
 
-void isp_read_memory(uint32_t address, uint32_t *data, uint32_t length) {
+FASTCODE void isp_read_memory(uint32_t address, uint32_t *data, uint32_t length) {
     // TODO: What about bank address?
     // Doesn't seem to matter if read is not interleaved
     address = isp_addr_mem_to_cpu(address);

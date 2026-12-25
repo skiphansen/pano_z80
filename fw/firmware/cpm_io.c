@@ -42,6 +42,7 @@
 #include "misc.h"
 #include "rtc.h"
 #include "messages.h"
+#include "fastcode.h"
 
 // #define DEBUG_LOGGING
 // #define LOG_TO_BOTH
@@ -126,7 +127,7 @@ void CopyFromZ80(uint8_t *pTo,uint8_t *pFrom,int Len);
 MapMode MountBootDrive(void);
 void ListMountedDrives(DiskType Type);
 
-void CopyToZ80(uint8_t *pTo,uint8_t *pFrom,int Len)
+FASTCODE void CopyToZ80(uint8_t *pTo,uint8_t *pFrom,int Len)
 {
    VLOG("Copying %d bytes from 0x%x to 0x%x\n",Len,(unsigned int) pFrom,
        (unsigned int) pTo);
@@ -137,7 +138,7 @@ void CopyToZ80(uint8_t *pTo,uint8_t *pFrom,int Len)
    }
 }
 
-void CopyFromZ80(uint8_t *pTo,uint8_t *pFrom,int Len)
+FASTCODE void CopyFromZ80(uint8_t *pTo,uint8_t *pFrom,int Len)
 {
    VLOG("Copying %d bytes from 0x%x to 0x%x\n",Len,(unsigned int) pFrom,
        (unsigned int) pTo);

@@ -172,7 +172,7 @@ Reset is released in stages:
 | `0x0C000000` | 16 MB | LPDDR SDRAM: firmware data and RAM-resident code; update image from `0x0C100000`; disk cache from `0x0C800000` |
 | `0x0E000000` | 128 KB | SPI flash from offset 768 KB: firmware code |
 | `0x0E020000` | 4 B | SPI flash config register |
-| `0xFFFF0000` | 8 KB, repeated | Internal RAM; stack grows down from the top |
+| `0xFFFF0000` | 8 KB, repeated | Internal RAM; the busiest firmware code in the first 2 KB (`fastcode.h`), stack grows down from the top |
 
 Z80 address `n` is at `0x05000000 + 4 * n`. An access outside the map raises the
 RISC-V's only external interrupt, which the firmware treats as a fatal error
@@ -275,7 +275,7 @@ with its data in SDRAM and its stack in internal RAM.
 
 ### Startup
 
-1. Copy initialized data and RAM-resident code from flash to SDRAM.
+1. Copy initialized data and RAM-resident code from flash to SDRAM, and the busiest code to internal RAM.
 2. Initialize the display, the sound codec and USB.
 3. Mount the USB drive and read the settings from `PANOZ80.CFG`.
 4. Mount the disk images.

@@ -13,6 +13,7 @@
 #include <stdint.h>
 #include "string.h"
 #include "usb.h"
+#include "fastcode.h"
 
 #define DEBUG_LOGGING
 // #define VERBOSE_DEBUG_LOGGING
@@ -54,7 +55,7 @@ static DWORD gCacheUsed[CACHE_SETS][CACHE_WAYS];   /* gCacheClock at last use */
 static DWORD gCacheClock;
 
 /* Copy a sector.  memcpy() copies bytes, which takes longer than USB does. */
-static void CopySector(void *To, const void *From)
+FASTCODE static void CopySector(void *To, const void *From)
 {
    uint32_t *t = (uint32_t *) To;
    const uint32_t *f = (const uint32_t *) From;
@@ -111,7 +112,7 @@ static int CacheMemoryOk(void)
 }
 
 /* The cached copy of a sector, or NULL */
-static BYTE *CacheFind(DWORD Sector)
+FASTCODE static BYTE *CacheFind(DWORD Sector)
 {
    DWORD Line = Sector / LINE_SECTORS;
    DWORD Set = Line % CACHE_SETS;

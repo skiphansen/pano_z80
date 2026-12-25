@@ -32,6 +32,7 @@
 #include "ff.h"
 #include "cpm_io.h"
 #include "sound.h"
+#include "fastcode.h"
 
 // #define ECHO_CONSOLE_2_SERIAL
 
@@ -144,7 +145,7 @@ INLINE uint32_t *_vt100_vram(struct vt100 *t, int Row)
 }
 
 // clear the cells of a row from column From up to, not including, column To
-static void _vt100_clearCells(struct vt100 *t, int Row, int From, int To)
+FASTCODE static void _vt100_clearCells(struct vt100 *t, int Row, int From, int To)
 {
    uint32_t *pCell;
    uint32_t *pVRam;
@@ -234,7 +235,7 @@ void _vt100_clearLine(struct vt100 *t)
 
 // scrolls the scroll region up (lines > 0).  Scrolling down (lines < 0) is not
 // implemented.
-void _vt100_scroll(struct vt100 *t, int16_t lines)
+FASTCODE void _vt100_scroll(struct vt100 *t, int16_t lines)
 {
    int Top = t->scroll_start_row;
    int Bottom = t->scroll_end_row;     // the first row below the region
@@ -303,7 +304,7 @@ void _vt100_scroll(struct vt100 *t, int16_t lines)
 }
 
 // moves the cursor relative to current cursor position and scrolls the screen
-void _vt100_move(struct vt100 *term, int16_t DeltaX, int16_t DeltaY)
+FASTCODE void _vt100_move(struct vt100 *term, int16_t DeltaX, int16_t DeltaY)
 {
    // calculate how many lines we need to move down or up if x movement goes outside screen
    int16_t new_x = DeltaX + term->cursor_x; 
@@ -357,7 +358,7 @@ void _vt100_move(struct vt100 *term, int16_t DeltaX, int16_t DeltaY)
    }
 }
 
-void _vt100_removeCursor(struct vt100 *t)
+FASTCODE void _vt100_removeCursor(struct vt100 *t)
 {
    if(t->pCursor != NULL) {
       *t->pCursor = t->UnderCursor;
@@ -365,7 +366,7 @@ void _vt100_removeCursor(struct vt100 *t)
    }
 }
 
-void _vt100_drawCursor(struct vt100 *t)
+FASTCODE void _vt100_drawCursor(struct vt100 *t)
 {
    int Row = t->cursor_y;
    int Col = t->cursor_x;
@@ -516,7 +517,7 @@ const char *vt100_charset_name(int Charset)
 static void _vt100_putGlyph(struct vt100 *t, uint8_t ch, bool Inverse);
 
 // sends the character to the display and updates cursor position
-void _vt100_putc(struct vt100 *t, uint8_t ch)
+FASTCODE void _vt100_putc(struct vt100 *t, uint8_t ch)
 {
    // Map to a glyph for the current character set. Bit 7 is ignored, as it
    // always has been on this console (WordStar, for one, sets it).
@@ -524,7 +525,7 @@ void _vt100_putc(struct vt100 *t, uint8_t ch)
 }
 
 // puts a glyph of the font on the display and updates cursor position
-static void _vt100_putGlyph(struct vt100 *t, uint8_t ch, bool Inverse)
+FASTCODE static void _vt100_putGlyph(struct vt100 *t, uint8_t ch, bool Inverse)
 {
    int Row = t->cursor_y;
    int Col = t->cursor_x;

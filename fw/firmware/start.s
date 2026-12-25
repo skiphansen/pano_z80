@@ -80,6 +80,20 @@ addi a1, a1, 4
 blt a1, a2, loop_init_ramtext
 end_init_ramtext:
 
+# copy .fasttext section (see fastcode.h) from FLASH to the internal RAM.
+# (The addresses are the highest there are: compare them unsigned.)
+la a0, _sfasttext_load
+la a1, _sfasttext
+la a2, _efasttext
+bgeu a1, a2, end_init_fasttext
+loop_init_fasttext:
+lw a3, 0(a0)
+sw a3, 0(a1)
+addi a0, a0, 4
+addi a1, a1, 4
+bltu a1, a2, loop_init_fasttext
+end_init_fasttext:
+
 # zero-init bss section
 la a0, _sbss
 la a1, _ebss

@@ -26,6 +26,7 @@
 #define LOG_TO_SERIAL
 #define VERBOSE_DEBUG_LOGGING
 #include "log.h"
+#include "fastcode.h"
 
 /*--------------------------------------------------------------------------
 
@@ -655,7 +656,7 @@ static void st_qword (BYTE* ptr, QWORD val)  /* Store an 8-byte word in little-e
 /*-----------------------------------------------------------------------*/
 
 /* Copy memory to memory */
-static void mem_cpy (void* dst, const void* src, UINT cnt)
+FASTCODE static void mem_cpy (void* dst, const void* src, UINT cnt)
 {
    BYTE *d = (BYTE*)dst;
    const BYTE *s = (const BYTE*)src;

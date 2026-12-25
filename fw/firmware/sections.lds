@@ -11,6 +11,8 @@ MEMORY
 {
     FLASH (xr)  : ORIGIN = 0x0E000000, LENGTH = 0x20000
     RAM (xrw)   : ORIGIN = 0x0C000000, LENGTH = 0x1000000
+    /* The start of the 8 KB internal RAM; the stack has the other 6 KB */
+    FAST (xrw)  : ORIGIN = 0xFFFFE000, LENGTH = 0x800
 }
 
 
@@ -66,6 +68,18 @@ SECTIONS {
         _eramtext = .;
     } >RAM
     _sramtext_load = LOADADDR(.ramtext);
+
+    /* Code that runs from the internal RAM, see fastcode.h.  Also copied by
+       the startup code. */
+    .fasttext : AT ( _sidata + SIZEOF(.data) + SIZEOF(.ramtext) )
+    {
+        . = ALIGN(4);
+        _sfasttext = .;
+        *(.fasttext)
+        . = ALIGN(4);
+        _efasttext = .;
+    } >FAST
+    _sfasttext_load = LOADADDR(.fasttext);
 
     /* Uninitialized data section */
     .bss :
