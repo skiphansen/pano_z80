@@ -63,6 +63,19 @@ enum {
    EV_CHAR = 1,
 };
 
+// The characters on the screen.  The screen memory itself can't be read, and a
+// menu has to be able to put the screen back.
+//
+// Scrolling moves no characters here: it only changes which line of Cells is
+// shown in which row.
+struct screen {
+// what is in the screen memory: the character, plus ATTR_INVERSE.  (Bit 8 is
+// ignored by a bitstream that does not have inverse video.)
+   uint32_t Cells[VT100_HEIGHT][VT100_WIDTH];
+   uint8_t Line[VT100_HEIGHT];   // the line of Cells that is in each row
+   uint8_t Len[VT100_HEIGHT];    // of each line of Cells: only blanks from here
+};
+
 #define MAX_COMMAND_ARGS 4
 static struct vt100 {
    union flags {
@@ -95,27 +108,74 @@ static struct vt100 {
 
 // Pano memory mapped screen.  Only the bottom 8 bits are actually implemented
    uint32_t *VRam;
-// currently we need this buffer to mirror screen since it's write only
-// in the current hardware implementation.
-// we many need to keep this anyway to support screen swapping between
-// multiple virtual screens
-   char ScreenBuf[VT100_WIDTH * VT100_HEIGHT];
-// and, the same way, which cells are in inverse video (bit 8 in the screen
-// memory of a bitstream that has it, ignored by one that has not)
-   uint8_t AttrBuf[VT100_WIDTH * VT100_HEIGHT];
-   char CharUnderCursor;
+   struct screen Screen;
+   uint32_t *pCursor;      // where the cursor is in the screen memory, or NULL
+   uint32_t UnderCursor;   // what belongs there
    uint8_t cursor_off;     // the program has switched the cursor off
 } term;
 
 #define ATTR_INVERSE    0x100    // in a screen memory word
 
-// what goes into the screen memory for a cell
-static uint32_t _vt100_cell(struct vt100 *t, int Offset)
+// Find the cell at a position that need not be on the screen: some control
+// sequences leave the cursor just beyond the end of a line (which is the start
+// of the next one) or of the screen.  Returns false if there is no such cell.
+// (Inline, as this and the next function are used for every character.)
+#define INLINE static inline __attribute__((always_inline))
+INLINE bool _vt100_onScreen(int *Row, int *Col)
 {
-   return (uint32_t) (uint8_t) t->ScreenBuf[Offset] |
-          (t->AttrBuf[Offset] ? ATTR_INVERSE : 0);
+   if((unsigned) *Row < VT100_HEIGHT && (unsigned) *Col < VT100_WIDTH) {
+      return true;
+   }
+   if(*Col >= VT100_WIDTH) {
+      *Col -= VT100_WIDTH;
+      (*Row)++;
+   }
+   else if(*Col < 0) {
+      *Col += VT100_WIDTH;
+      (*Row)--;
+   }
+   return *Row >= 0 && *Row < VT100_HEIGHT && *Col >= 0 && *Col < VT100_WIDTH;
 }
 
+// the screen memory of a row
+INLINE uint32_t *_vt100_vram(struct vt100 *t, int Row)
+{
+   return &t->VRam[START_OFFSET + Row * VT100_WIDTH];
+}
+
+// clear the cells of a row from column From up to, not including, column To
+static void _vt100_clearCells(struct vt100 *t, int Row, int From, int To)
+{
+   uint32_t *pCell;
+   uint32_t *pVRam;
+   int Line;
+   int Len;
+   int i;
+
+   if(Row < 0 || Row >= VT100_HEIGHT) {
+      return;
+   }
+   if(From < 0) {
+      From = 0;
+   }
+   Line = t->Screen.Line[Row];
+   Len = t->Screen.Len[Line];
+   if(To >= Len) {
+      // the rest is blank already
+      To = Len;
+      if(From < Len) {
+         t->Screen.Len[Line] = From;
+      }
+   }
+   pCell = t->Screen.Cells[Line];
+   pVRam = _vt100_vram(t,Row);
+   for(i = From; i < To; i++) {
+      pCell[i] = ' ';
+      pVRam[i] = ' ';
+   }
+}
+
+void _vt100_removeCursor(struct vt100 *t);
 
 STATE(_st_idle, term, ev, arg);
 STATE(_st_esc_sq_bracket, term, ev, arg);
@@ -146,177 +206,99 @@ void _vt100_resetScroll(void)
 // clear screen from start_line to end_line (including end_line)
 void _vt100_clearLines(struct vt100 *t, uint16_t start_line, uint16_t end_line)
 {
-   int Len = (end_line - start_line + 1) * VT100_WIDTH;
-   int Start = start_line * VT100_WIDTH;
-   uint32_t *p;
-   char *cp;
+   int Row;
 
    LOG("start_line: %d, end_line: %d\n",start_line,end_line);
-   LOG("Start: %d, Len: %d\n",Start,Len);
-   if(Len - Start > (VT100_WIDTH * VT100_HEIGHT) ) {
-      // limit to the end of the screen
-      Len = (VT100_WIDTH * VT100_HEIGHT) - Start;
-   }
-
-   p = (uint32_t *) &t->VRam[START_OFFSET + Start];
-   cp = &t->ScreenBuf[Start];
-   LOG("Start: %d, Len: %d\n",Start,Len);
-   if(Start >= 0 && Len > 0 && Start + Len <= VT100_WIDTH * VT100_HEIGHT) {
-      memset(&t->AttrBuf[Start],0,Len);
-   }
-
-   while(Len-- > 0) {
-      *p++ = ' ';
-      *cp++ = ' ';
-   }
-   if(cp > &t->ScreenBuf[VT100_WIDTH * VT100_HEIGHT]) {
-      ELOG("Past end of ScreenBuf, cp 0x%x\n",(unsigned int) cp);
-      for( ; ; );
+   for(Row = start_line; Row <= end_line && Row < VT100_HEIGHT; Row++) {
+      _vt100_clearCells(t,Row,0,VT100_WIDTH);
    }
 }
 
 // clear line from cursor right/left
 void _vt100_clearLine(struct vt100 *t)
 {
-   int Len = 0;
-   int Start = 0;
-   uint32_t *p;
-   char *cp;
-
    if(t->narg == 0 || (t->narg == 1 && t->args[0] == 0)) {
-   // clear to end of line (to \n or to edge?)
-   // including cursor
-      Start = (t->cursor_y * VT100_WIDTH) + t->cursor_x;
-      Len = VT100_WIDTH - t->cursor_x;
+   // clear to end of line, including cursor
+      _vt100_clearCells(t,t->cursor_y,t->cursor_x,VT100_WIDTH);
    }
    else if(t->narg == 1 && t->args[0] == 1) {
    // clear from left to current cursor position
-      Start = (t->cursor_y * VT100_WIDTH);
-      Len = t->cursor_x;
+      _vt100_clearCells(t,t->cursor_y,0,t->cursor_x);
    }
    else if(t->narg == 1 && t->args[0] == 2) {
    // clear whole current line
-      Start = (t->cursor_y * VT100_WIDTH);
-      Len = VT100_WIDTH;
-   }
-   p = (uint32_t *) &t->VRam[START_OFFSET + Start];
-   cp = &t->ScreenBuf[Start];
-   if(Len > 0 && Start + Len <= VT100_WIDTH * VT100_HEIGHT) {
-      memset(&t->AttrBuf[Start],0,Len);
-   }
-
-   while(Len-- > 0) {
-      *p++ = ' ';
-      *cp++ = ' ';
-   }
-   if(cp > &t->ScreenBuf[VT100_WIDTH * VT100_HEIGHT]) {
-      ELOG("Past end of ScreenBuf\n");
-      for( ; ; );
+      _vt100_clearCells(t,t->cursor_y,0,VT100_WIDTH);
    }
    t->state = _st_idle; 
 }
 
-// scrolls the scroll region up (lines > 0) or down (lines < 0)
+// scrolls the scroll region up (lines > 0).  Scrolling down (lines < 0) is not
+// implemented.
 void _vt100_scroll(struct vt100 *t, int16_t lines)
 {
-   int Start;
-   int Len;
+   int Top = t->scroll_start_row;
+   int Bottom = t->scroll_end_row;     // the first row below the region
+   uint8_t Freed[VT100_HEIGHT];
+   int Row;
    int i;
-   char *cp;
-   char *cp1;
-   uint32_t *pFrom;
-   uint32_t *pTo;
-   int OffsetTop;
 
-   if(!lines) return;
+   if(lines <= 0) return;
 
-   OffsetTop = VT100_WIDTH * t->scroll_start_row;
-   LOG("lines: %d OffsetTop: %d\n",lines,OffsetTop);
-
-   // clearing of lines that we have scrolled up or down
-   if(lines > 0) {
-      Len = VT100_WIDTH * (VT100_HEIGHT - lines);
-      LOG("Len: %d\n",Len);
-      if((Len % 4) == 0) {
-      // move 4 bytes at a time
-         pTo = (uint32_t *) &t->ScreenBuf[OffsetTop];
-         pFrom = pTo + ((VT100_WIDTH * lines)/4);
-         i = Len / 4;
-
-         LOG("from 0x%x to 0x%x, len: %d, t->ScreenBuf: 0x%x\n",
-             (unsigned int) pFrom,(unsigned int) pTo,i,
-             (unsigned int) t->ScreenBuf);
-
-         while(i-- > 0) {
-            *pTo++ = *pFrom++;
-         }
-         if((char *) pTo > &t->ScreenBuf[VT100_WIDTH * VT100_HEIGHT]) {
-            ELOG("Past end of ScreenBuf\n");
-            for( ; ; );
-         }
+   _vt100_removeCursor(t);
+   LOG("lines: %d, region %d to %d\n",lines,Top,Bottom);
+   if(lines >= Bottom - Top) {
+      for(Row = Top; Row < Bottom; Row++) {
+         _vt100_clearCells(t,Row,0,VT100_WIDTH);
       }
-      else {
-         cp1 = &t->ScreenBuf[OffsetTop];
-         cp = cp1 + (VT100_WIDTH * lines);
-         i = Len;
-
-         while(Len-- > 0) {
-            *cp1++ = *cp++;
-         }
-         if(cp1 > &t->ScreenBuf[VT100_WIDTH * VT100_HEIGHT]) {
-            ELOG("Past end of ScreenBuf\n");
-            for( ; ; );
-         }
-      }
-
-      // the attributes move along with the characters
-      for(i = OffsetTop + (VT100_WIDTH * lines);
-          i < VT100_WIDTH * VT100_HEIGHT; i++) {
-         t->AttrBuf[i - (VT100_WIDTH * lines)] = t->AttrBuf[i];
-      }
-
-      pTo = &t->VRam[START_OFFSET + OffsetTop];
-      i = OffsetTop;
-
-      while(Len-- > 0 && i < VT100_WIDTH * VT100_HEIGHT) {
-         *pTo++ = _vt100_cell(t,i++);
-      }
-      _vt100_clearLines(t,t->scroll_end_row-(lines-1)-1,t->scroll_end_row-1);
+      return;
    }
-   else if(lines < 0) {
-#if 0
-      // update the scroll value (wraps around scroll_height)
-      Len = VT100_WIDTH * (VT100_HEIGHT - lines);
-      if((Len % 4) == 0) {
-      // move 4 bytes at a time
-         pTo = (uint32_t *) &t->ScreenBuf[OffsetTop];
-         pFrom = pTo + ((VT100_WIDTH * lines)/4);
-         i = Len / 4;
-         while(Len-- > 0) {
-            *pTo-- = *pFrom--;
-         }
+
+   // The lines that scroll out are blanked and used again at the bottom
+   for(i = 0; i < lines; i++) {
+      Freed[i] = t->Screen.Line[Top + i];
+   }
+   for(Row = Top; Row < Bottom; Row++) {
+      int Old = t->Screen.Line[Row];
+      int OldLen = t->Screen.Len[Old];
+      uint32_t *pVRam = _vt100_vram(t,Row);
+      uint32_t *pCell;
+      int Line;
+      int Len;
+
+      // A freed line was on the screen in a row that has been redrawn by the
+      // time it is blanked, or is redrawn right here
+      if(Row < Bottom - lines) {
+         Line = t->Screen.Line[Row + lines];
+         Len = t->Screen.Len[Line];
       }
       else {
-         cp1 = &t->ScreenBuf[OffsetTop];
-         cp = cp1 + (VT100_WIDTH * lines);
-         i = Len;
-
-         while(Len-- > 0) {
-            *cp1++ = *cp++;
+         Line = Freed[Row - (Bottom - lines)];
+         pCell = t->Screen.Cells[Line];
+         for(i = t->Screen.Len[Line]; i > 0; i--) {
+            *pCell++ = ' ';
          }
+         t->Screen.Len[Line] = 0;
+         Len = 0;
       }
+      t->Screen.Line[Row] = Line;
 
-      pTo = &t->VRam[OffsetTop];
-      cp = &t->ScreenBuf[OffsetTop];
-      i = Len;
-
-      while(Len-- > 0) {
-         *pTo++ = *cp++;
+      // Only write what can be different: the text of the new line, and
+      // blanks over the rest of the old one
+      pCell = t->Screen.Cells[Line];
+      for(i = Len; i >= 4; i -= 4) {
+         pVRam[0] = pCell[0];
+         pVRam[1] = pCell[1];
+         pVRam[2] = pCell[2];
+         pVRam[3] = pCell[3];
+         pVRam += 4;
+         pCell += 4;
       }
-      _vt100_clearLines(t, t->scroll_end_row - lines, t->scroll_end_row - 1); 
-      // make sure that the value wraps down 
-      Len = VT100_WIDTH * -lines;
-#endif
+      while(i-- > 0) {
+         *pVRam++ = *pCell++;
+      }
+      for(i = OldLen - Len; i > 0; i--) {
+         *pVRam++ = ' ';
+      }
    }
 }
 
@@ -377,37 +359,30 @@ void _vt100_move(struct vt100 *term, int16_t DeltaX, int16_t DeltaY)
 
 void _vt100_removeCursor(struct vt100 *t)
 {
-   char Char = t->CharUnderCursor;
-
-   if(Char != 0) {
-      int Offset = (t->cursor_y * VT100_WIDTH) + t->cursor_x;
-      t->ScreenBuf[Offset] = Char;
-      t->VRam[START_OFFSET + Offset] = _vt100_cell(t,Offset);
-      t->CharUnderCursor = 0;
-      if(&t->ScreenBuf[Offset] >= &t->ScreenBuf[VT100_WIDTH * VT100_HEIGHT]) {
-         ELOG("Past end of ScreenBuf\n");
-         for( ; ; );
-      }
+   if(t->pCursor != NULL) {
+      *t->pCursor = t->UnderCursor;
+      t->pCursor = NULL;
    }
 }
 
 void _vt100_drawCursor(struct vt100 *t)
 {
-   int Offset = (t->cursor_y * VT100_WIDTH) + t->cursor_x;
+   int Row = t->cursor_y;
+   int Col = t->cursor_x;
 
-   if(t->cursor_off) {
+   if(t->cursor_off || !_vt100_onScreen(&Row,&Col)) {
       return;
    }
-   t->CharUnderCursor = t->ScreenBuf[Offset];
-   t->VRam[START_OFFSET + Offset] = CURSOR_CHAR;
+   t->UnderCursor = t->Screen.Cells[t->Screen.Line[Row]][Col];
+   t->pCursor = _vt100_vram(t,Row) + Col;
+   *t->pCursor = CURSOR_CHAR;
 }
 
 // A menu (see setup.c) takes over the display for a while.  The screen of the
 // program that was running - its text, the cursor, the scroll region - is
 // kept here meanwhile, and put back when the menu is done.
 static struct {
-   char ScreenBuf[VT100_WIDTH * VT100_HEIGHT];
-   uint8_t AttrBuf[VT100_WIDTH * VT100_HEIGHT];
+   struct screen Screen;
    int16_t cursor_x, cursor_y;
    int16_t saved_cursor_x, saved_cursor_y;
    int16_t scroll_start_row, scroll_end_row;
@@ -422,8 +397,7 @@ void vt100_screen_save(void)
 {
    _vt100_removeCursor(&term);
    IttAbortSequence();
-   memcpy(gSavedScreen.ScreenBuf,term.ScreenBuf,sizeof(term.ScreenBuf));
-   memcpy(gSavedScreen.AttrBuf,term.AttrBuf,sizeof(term.AttrBuf));
+   gSavedScreen.Screen = term.Screen;
    gSavedScreen.cursor_x = term.cursor_x;
    gSavedScreen.cursor_y = term.cursor_y;
    gSavedScreen.saved_cursor_x = term.saved_cursor_x;
@@ -443,17 +417,21 @@ void vt100_screen_save(void)
 
 void vt100_screen_restore(void)
 {
+   int Row;
    int i;
 
    if(!gSavedScreen.Valid) {
       return;
    }
    gSavedScreen.Valid = 0;
-   term.CharUnderCursor = 0;  // whatever the menu left there goes with it
-   memcpy(term.ScreenBuf,gSavedScreen.ScreenBuf,sizeof(term.ScreenBuf));
-   memcpy(term.AttrBuf,gSavedScreen.AttrBuf,sizeof(term.AttrBuf));
-   for(i = 0; i < VT100_WIDTH * VT100_HEIGHT; i++) {
-      term.VRam[START_OFFSET + i] = _vt100_cell(&term,i);
+   term.pCursor = NULL;  // whatever the menu left there goes with it
+   term.Screen = gSavedScreen.Screen;
+   for(Row = 0; Row < VT100_HEIGHT; Row++) {
+      uint32_t *pVRam = _vt100_vram(&term,Row);
+      uint32_t *pCell = term.Screen.Cells[term.Screen.Line[Row]];
+      for(i = 0; i < VT100_WIDTH; i++) {
+         pVRam[i] = pCell[i];
+      }
    }
    term.cursor_x = gSavedScreen.cursor_x;
    term.cursor_y = gSavedScreen.cursor_y;
@@ -548,16 +526,18 @@ void _vt100_putc(struct vt100 *t, uint8_t ch)
 // puts a glyph of the font on the display and updates cursor position
 static void _vt100_putGlyph(struct vt100 *t, uint8_t ch, bool Inverse)
 {
-   // calculate current cursor position in the display ram
-   int Offset = (t->cursor_y * VT100_WIDTH) + t->cursor_x;
-   t->ScreenBuf[Offset] = (char) ch;
-   t->AttrBuf[Offset] = Inverse ? 1 : 0;
-   t->VRam[START_OFFSET + Offset] = _vt100_cell(t,Offset);
-   t->CharUnderCursor = 0;
+   int Row = t->cursor_y;
+   int Col = t->cursor_x;
 
-   if(&t->ScreenBuf[Offset] >= &t->ScreenBuf[VT100_WIDTH * VT100_HEIGHT]) {
-      ELOG("Past end of ScreenBuf\n");
-      for( ; ; );
+   if(_vt100_onScreen(&Row,&Col)) {
+      uint32_t Cell = ch | (Inverse ? ATTR_INVERSE : 0);
+      int Line = t->Screen.Line[Row];
+
+      t->Screen.Cells[Line][Col] = Cell;
+      _vt100_vram(t,Row)[Col] = Cell;
+      if(Cell != ' ' && Col >= t->Screen.Len[Line]) {
+         t->Screen.Len[Line] = Col + 1;
+      }
    }
 
    // move cursor right
@@ -826,6 +806,15 @@ STATE(_st_esc_sq_bracket, term, ev, arg)
                      // bottom margin is 320 - (40 - 1) * 8 = 8 pix
                      term->scroll_start_row = term->args[0] - 1;
                      term->scroll_end_row = term->args[1] - 1; 
+                     if(term->scroll_start_row < 0) {
+                        term->scroll_start_row = 0;
+                     }
+                     if(term->scroll_end_row > VT100_HEIGHT) {
+                        term->scroll_end_row = VT100_HEIGHT;
+                     }
+                     if(term->scroll_start_row >= term->scroll_end_row) {
+                        _vt100_resetScroll();
+                     }
                      LOG("Setting scroll region to %d/%d\n",
                          term->scroll_start_row,term->scroll_end_row);
                   }
@@ -1266,14 +1255,12 @@ static void IttPrint(struct vt100 *t, uint8_t ch)
    }
 }
 
-static void IttFill(struct vt100 *t, int From, int To)
+// clear from a position to the end of row LastRow
+static void IttFill(struct vt100 *t, int Row, int Col, int LastRow)
 {
-   int i;
-
-   for(i = From; i < To; i++) {
-      t->ScreenBuf[i] = ' ';
-      t->AttrBuf[i] = 0;
-      t->VRam[START_OFFSET + i] = ' ';
+   for( ; Row <= LastRow; Row++) {
+      _vt100_clearCells(t, Row, Col, VT100_WIDTH);
+      Col = 0;
    }
 }
 
@@ -1290,7 +1277,7 @@ static void IttSetCursor(struct vt100 *t, uint8_t Row, uint8_t Col)
 
 static void IttClearScreen(struct vt100 *t)
 {
-   IttFill(t, 0, VT100_WIDTH * VT100_HEIGHT);
+   IttFill(t, 0, 0, VT100_HEIGHT - 1);
    _vt100_resetScroll();
    t->cursor_x = 0;
    t->cursor_y = VT100_HEIGHT - 1;
@@ -1337,9 +1324,6 @@ static void IttCommand(struct vt100 *t, uint8_t Cmd, uint8_t First, uint8_t C)
 // ESC and one of 10..1F
 static void IttEscape(struct vt100 *t, uint8_t c)
 {
-   int Offset = (t->cursor_y * VT100_WIDTH) + t->cursor_x;
-   int LineEnd = (t->cursor_y + 1) * VT100_WIDTH;
-
    switch(c) {
       case 0x10:
       case 0x1e:
@@ -1373,15 +1357,15 @@ static void IttEscape(struct vt100 *t, uint8_t c)
          break;
 
       case 0x17:  // erase to the end of the screen
-         IttFill(t, Offset, VT100_WIDTH * VT100_HEIGHT);
+         IttFill(t, t->cursor_y, t->cursor_x, VT100_HEIGHT - 1);
          break;
 
       case 0x18:  // erase to the end of the line
-         IttFill(t, Offset, LineEnd);
+         IttFill(t, t->cursor_y, t->cursor_x, t->cursor_y);
          break;
 
       case 0x19:  // erase to the end of the line, next line
-         IttFill(t, Offset, LineEnd);
+         IttFill(t, t->cursor_y, t->cursor_x, t->cursor_y);
          t->cursor_x = 0;
          _vt100_move(t, 0, 1);
          break;
@@ -1530,10 +1514,19 @@ const char *vt100_terminal_name(int Terminal)
 
 void vt100_init()
 {
+   int Row;
+   int i;
+
    _vt100_reset(); 
    vt100_set_charset(CHARSET_US);
-   memset(term.ScreenBuf,' ',VT100_WIDTH * VT100_HEIGHT);
-   memset(term.AttrBuf,0,VT100_WIDTH * VT100_HEIGHT);
+   for(Row = 0; Row < VT100_HEIGHT; Row++) {
+      term.Screen.Line[Row] = Row;
+      term.Screen.Len[Row] = 0;
+      for(i = 0; i < VT100_WIDTH; i++) {
+         term.Screen.Cells[Row][i] = ' ';
+      }
+   }
+   term.pCursor = NULL;
    memset((void *)VRAM_ADR,' ',SCREEN_X * SCREEN_Y * sizeof(uint32_t));
 }
 
