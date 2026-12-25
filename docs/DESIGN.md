@@ -169,7 +169,7 @@ Reset is released in stages:
 | `0x04000000` | 512 KB | USB host controller |
 | `0x05000000` | 256 KB | Z80 RAM, one Z80 byte per 32-bit word |
 | `0x08000000` | 9600 B used | Video RAM, one character cell per 32-bit word |
-| `0x0C000000` | 16 MB | LPDDR SDRAM: firmware data and RAM-resident code |
+| `0x0C000000` | 16 MB | LPDDR SDRAM: firmware data and RAM-resident code; update image from `0x0C100000`; disk cache from `0x0C800000` |
 | `0x0E000000` | 128 KB | SPI flash from offset 768 KB: firmware code |
 | `0x0E020000` | 4 B | SPI flash config register |
 | `0xFFFF0000` | 8 KB, repeated | Internal RAM; stack grows down from the top |
@@ -249,6 +249,11 @@ directly to `READY`.
 
 Writes work the same way in the other direction. The firmware flushes written
 data to the USB drive after 500 ms without further writes.
+
+`diskio.c` caches the USB drive in the upper 8 MB of the SDRAM, below FatFs. A
+read that misses the cache fetches the whole 4 KB around the sector; writes go
+to the drive at once. The memory is tested at startup, and the cache stays off
+("Disk cache is off") if that fails.
 
 ## Firmware
 
