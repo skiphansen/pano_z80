@@ -1057,7 +1057,11 @@ unsigned long usb_stor_read(int device, unsigned long blknr,
    buf_addr = (unsigned long)buffer;
    start = blknr;
    blks = blkcnt;
-   if (usb_test_unit_ready(srb, (struct us_data *)dev->privptr)) {
+   /* Only ask whether the device is ready if that is not known: at the start
+    * and after an error.  It costs two more USB transfers, and most reads are
+    * a single block. */
+   if (!(((struct us_data *)dev->privptr)->flags & USB_READY) &&
+       usb_test_unit_ready(srb, (struct us_data *)dev->privptr)) {
       ELOG("Device NOT ready\n   Request Sense returned %02X %02X"
              " %02X\n", srb->sense_buf[2], srb->sense_buf[12],
              srb->sense_buf[13]);
@@ -1089,7 +1093,11 @@ retry_it:
                srb->sense_buf[2], srb->sense_buf[12],
                srb->sense_buf[13]);
 
-         if (retry--) {
+         /* Wait for the device to be ready again before the retry; give up
+          * if it does not get ready. */
+         ((struct us_data *)dev->privptr)->flags &= ~USB_READY;
+         if (retry-- &&
+             usb_test_unit_ready(srb, (struct us_data *)dev->privptr) == 0) {
             goto retry_it;
          }
          blkcnt -= blks;
@@ -1165,6 +1173,8 @@ retry_it:
       srb->pdata = (unsigned char *)buf_addr;
       if (usb_write_10(srb, (struct us_data *)dev->privptr, start, smallblks)) {
          ELOG("Write ERROR\n");
+         /* have the next read check that the device is ready */
+         ((struct us_data *)dev->privptr)->flags &= ~USB_READY;
          usb_request_sense(srb, (struct us_data *)dev->privptr);
          ELOG("Request Sense returned %02X %02X %02X\n",
                srb->sense_buf[2], srb->sense_buf[12],

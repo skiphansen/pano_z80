@@ -99,6 +99,13 @@ struct dskdef {
 FIL FpArray[MAX_MOUNTED_DRIVES+1];
 #define BOOT_FILE_INDEX       MAX_MOUNTED_DRIVES
 
+// Cluster maps of the disk images, for FatFs' fast seek.  Without one, each
+// seek backwards follows the cluster chain in the FAT from the start of the
+// image.  A map takes 2 words per fragment of the file, plus 2.
+#define CLUSTER_MAP_WORDS     1024     // up to 511 fragments
+static DWORD gClusterMap[MAX_MOUNTED_DRIVES+1][CLUSTER_MAP_WORDS];
+static bool gClusterMapTried[MAX_MOUNTED_DRIVES+1];
+
 int gMountedDrives;
 uint32_t gWriteFlushTimeout;
 FIL *gSystemFp;
@@ -457,6 +464,25 @@ void HandleIoOut(uint8_t IoPort,uint8_t Data)
    }
 }
 
+// Make the cluster map of an image.  This is done when the image is first
+// used, not when it is mounted: it reads the whole cluster chain, which takes
+// a while for a 512 MB image.  If it can't be done the image still works, with
+// normal seeks.
+static void MakeClusterMap(FIL *fp)
+{
+   int i = fp - FpArray;
+   FRESULT Err;
+
+   gClusterMapTried[i] = true;
+   gClusterMap[i][0] = CLUSTER_MAP_WORDS;
+   fp->cltbl = gClusterMap[i];
+   if((Err = f_lseek(fp,CREATE_LINKMAP)) != FR_OK) {
+      LOG("No cluster map for image %d: %d\n",i,Err);
+      fp->cltbl = NULL;
+      fp->err = 0;   // a failure here must not make the file unusable
+   }
+}
+
 /*
  * I/O handler for write FDC command:
  * transfer one sector in the wanted direction,
@@ -542,6 +568,17 @@ static void fdco_out(uint8_t Data)
          }
          Drive = 0;
          pDisk = gDisks;
+      }
+      // With a cluster map a seek stops at the end of the file, and what is
+      // written then would end up in the wrong place.  (Without one the image
+      // would grow, and no longer be recognized by its size.)
+      if(pos >= f_size(fp)) {
+         ELOG("Sector is beyond the end of the image\n");
+         status = 3;
+         break;
+      }
+      if(!gClusterMapTried[fp - FpArray]) {
+         MakeClusterMap(fp);
       }
       if((Err = f_lseek(fp,pos)) != FR_OK) {
          ELOG("f_lseek failed: %d\n",Err);
@@ -996,6 +1033,7 @@ int SwapDisk(void)
    FlushWriteCache();
    f_sync(pDisk->fp);
    f_close(pDisk->fp);
+   gClusterMapTried[pDisk->fp - FpArray] = false;  // f_open drops the old map
    if((Err = f_open(pDisk->fp,Avail[Choice],FA_READ | FA_WRITE)) != FR_OK) {
       ELOG("Couldn't open %s: %d\n",Avail[Choice],Err);
       // Put the previous image back so the drive stays usable

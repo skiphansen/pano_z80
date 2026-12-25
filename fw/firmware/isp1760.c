@@ -69,11 +69,31 @@ uint32_t isp_addr_cpu_to_mem(uint32_t cpu_address) {
     return (cpu_address - MEM_BASE) >> 3;
 }
 
+// All mass storage data passes through the next two functions, so they access
+// the chip directly rather than calling isp_read_dword / isp_write_dword for
+// every 4 bytes, and do 16 bytes per turn of the loop.  The USB bridge only
+// uses bits 15:0 of a write and returns 0 in bits 31:16 of a read, so nothing
+// has to be masked.  As before, the length is rounded up to a multiple of 4.
+#define ISP_PUT(n)  do { uint32_t d = data[n]; \
+                         p[2 * (n)] = d; p[2 * (n) + 1] = d >> 16; } while (0)
+#define ISP_GET(n)  do { uint32_t l = p[2 * (n)]; \
+                         data[n] = (p[2 * (n) + 1] << 16) | l; } while (0)
+
 void isp_write_memory(uint32_t address, uint32_t *data, uint32_t length) {
-    address = isp_addr_mem_to_cpu(address);
-    for (uint32_t i = 0; i < length; i+= 4) {
-        isp_write_dword(address, *data++);
-        address += 4;
+    volatile uint32_t *p = (volatile uint32_t *)
+            (ISP_BASE_ADDR | (isp_addr_mem_to_cpu(address) << 1));
+    uint32_t dwords = (length + 3) >> 2;
+
+    while (dwords >= 4) {
+        ISP_PUT(0); ISP_PUT(1); ISP_PUT(2); ISP_PUT(3);
+        p += 8;
+        data += 4;
+        dwords -= 4;
+    }
+    while (dwords-- > 0) {
+        ISP_PUT(0);
+        p += 2;
+        data++;
     }
 }
 
@@ -81,10 +101,24 @@ void isp_read_memory(uint32_t address, uint32_t *data, uint32_t length) {
     // TODO: What about bank address?
     // Doesn't seem to matter if read is not interleaved
     address = isp_addr_mem_to_cpu(address);
+    volatile uint32_t *p = (volatile uint32_t *)
+            (ISP_BASE_ADDR | (address << 1));
+    uint32_t dwords = (length + 3) >> 2;
+
     isp_write_dword(ISP_MEMORY, address);
-    for (uint32_t i = 0; i < length; i+= 4) {
-        *data++ = isp_read_dword(address);
-        address += 4;
+    // The chip needs 90 ns to fetch the first data after the address is
+    // written.  An instruction takes at least 3 clocks (120 ns).
+    asm volatile ("nop; nop; nop; nop");
+    while (dwords >= 4) {
+        ISP_GET(0); ISP_GET(1); ISP_GET(2); ISP_GET(3);
+        p += 8;
+        data += 4;
+        dwords -= 4;
+    }
+    while (dwords-- > 0) {
+        ISP_GET(0);
+        p += 2;
+        data++;
     }
 }
 
