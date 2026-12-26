@@ -584,12 +584,12 @@ This creates the file `~/pano_z80/fw/firmware/firmware.bin`
 (cd xilinx; xtclsh build.tcl)
 ```
 
-* Create the MSC "prom" file with the bit stream and firmware image
-    * Start iMPACT
-    * Click "No" to "Automatically create and save a project"
-    * Open the iMPACT Project file ~/pano_z80/xilinx/pano_z80.ipf
-    * Double click "Generate File..." under iMPACT Processes 
+* Create the MCS "prom" file with the bit stream and firmware image.  This uses
+  promgen from ISE, so source ISE's settings64.sh first if it isn't in your PATH.
 
+```
+(cd ~/pano_z80; make mcs)
+```
 This should create `~/pano_z80/xilinx/pano_z80.mcs`.
 
 ### Useful Make targets for development
