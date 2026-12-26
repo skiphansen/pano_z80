@@ -4,6 +4,9 @@
 #include "vt100.h"
 #include <limits.h>
 
+// a macro in some C libraries (picolibc); ours is in gets.c
+#undef getchar
+
 static time_t unix_time;
 static uint32_t prev_ticks;
 

@@ -5,7 +5,10 @@ OBJS += ffsystem.o diskio.o usb.o usb_storage.o cpm_io.o printf.o usb_kbd.o
 OBJS += vt100.o rtc.o strptime.o gmtime.o mktime.o gets.o c_locale.o stdlib_char.o stdlib_str.o
 OBJS += spiflash.o flash_update.o fwinfo.o setup.o messages.o sound.o
 
-CFLAGS = -MD -O1 -march=rv32ic -ffreestanding -nostdlib -Wl,--no-relax
+# A riscv64 toolchain also needs the ABI, and may need to be told where its C
+# library headers are; .github/workflows/build.yml has an example.
+ARCHFLAGS ?= -march=rv32ic
+CFLAGS = -MD -O1 $(ARCHFLAGS) -ffreestanding -nostdlib -Wl,--no-relax
 TOOLCHAIN_PREFIX = riscv32-unknown-elf-
 
 all: firmware.bin firmware.lst check-ramtext
@@ -30,7 +33,7 @@ firmware.mif: firmware.bin $(BIN2MIF)
 
 firmware.elf: $(OBJS) sections.lds
 	$(TOOLCHAIN_PREFIX)gcc $(CFLAGS) -Wl,-Bstatic,-T,sections.lds,-Map,firmware.map,--strip-debug -o $@ $(OBJS) -lgcc
-	size $@
+	$(TOOLCHAIN_PREFIX)size $@
 
 %.o: %.c
 	$(TOOLCHAIN_PREFIX)gcc -c $(CFLAGS) $<

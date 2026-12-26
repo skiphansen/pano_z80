@@ -1,0 +1,139 @@
+# Builds the firmware, runs the tests that need no Pano, and packs PANOUPD.BIN
+# for the USB updater.  Every run keeps the images as an artifact; a tag that
+# starts with "v" also publishes them as a release.
+#
+# Xilinx ISE does not run here: the bitstream is the committed
+# xilinx/work/pano_top.bit.
+name: Build
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TOOLCHAIN_PREFIX: riscv64-elf-
+  ARCHFLAGS: -march=rv32ic -mabi=ilp32 -isystem /usr/lib/picolibc/riscv64-unknown-elf/include
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0    # for git describe and the bitstream check
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            picolibc-riscv64-unknown-elf iverilog zlib1g-dev
+
+      # Ubuntu's own RISC-V compiler is several versions behind Homebrew's.
+      # Homebrew's comes without a C library; the headers are picolibc's.
+      - name: Install the compiler
+        run: |
+          brew=/home/linuxbrew/.linuxbrew/bin
+          $brew/brew install riscv64-elf-gcc
+          echo "$brew" >> "$GITHUB_PATH"
+          $brew/riscv64-elf-gcc --version
+
+      - name: Choose the version
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version=$GITHUB_REF_NAME
+          elif [ -n "$PR" ]; then
+            version=pr$PR-${PR_SHA:0:7}
+          else
+            version=$(git describe --tags --always)
+          fi
+          # the firmware and the update file have room for 23 characters
+          if [ ${#version} -gt 23 ]; then
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              echo "::error::The tag $version is longer than 23 characters"
+              exit 1
+            fi
+            version=$(git rev-parse --short HEAD)
+          fi
+          echo "FW_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Check that the bitstream is up to date
+        run: |
+          bit=$(git log -1 --format=%H -- xilinx/work/pano_top.bit)
+          newer=$(git log --oneline "$bit..HEAD" -- fpga xilinx/pano_z80.xise \
+            ':!fpga/*testbench*' ':!fpga/pano_z80_tb.v' ':!fpga/xc3sprog')
+          if [ -n "$newer" ]; then
+            echo "$newer"
+            level=warning
+            [ "$GITHUB_REF_TYPE" = tag ] && level=error
+            echo "::$level::xilinx/work/pano_top.bit is older than the FPGA sources; rebuild and commit it"
+            [ $level = warning ]
+          fi
+
+      - name: Build the firmware
+        run: make -C fw/firmware all TOOLCHAIN_PREFIX="$TOOLCHAIN_PREFIX"
+
+      - name: Test the menus, the console and the translations
+        run: make -C fw/firmware/test test
+
+      - name: Simulate the flash update
+        run: make -C sim/flashupdate test
+
+      - name: Simulate the sound
+        run: make -C sim/audio test
+
+      - name: Pack the update image
+        run: |
+          mkdir images
+          cp xilinx/work/pano_top.bit fw/firmware/firmware.bin images/
+          python3 tools/mkupdate.py -o images/PANOUPD.BIN \
+            --bit images/pano_top.bit --fw images/firmware.bin
+          python3 tools/mkupdate.py --info images/PANOUPD.BIN | tee info.txt
+          { echo '```'; cat info.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pano_z80-${{ env.FW_VERSION }}
+          path: images/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pano_z80-${{ github.ref_name }}
+          path: images
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<'EOF'
+          **To update a Pano that already has the USB updater:** copy `PANOUPD.BIN` to the root of the USB drive, press F12 and choose U (update). Do not power the Pano off while its LED is yellow.
+
+          **First installation:** needs a JTAG programmer; write `pano_top.bit` to the start of the flash and `firmware.bin` to offset 786432. See the README.
+          EOF
+          prerelease=
+          case $TAG in *-*) prerelease=--prerelease ;; esac
+          # the release is there already if the tag was made on the releases page
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" images/* --clobber
+          else
+            gh release create "$TAG" images/* --verify-tag --title "$TAG" \
+              --notes-file notes.md --generate-notes $prerelease
+          fi

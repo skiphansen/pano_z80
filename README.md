@@ -214,9 +214,22 @@ Once a Pano is running this firmware, future bitstream and firmware updates can
 be installed from the USB drive instead of a JTAG cable.
 
 An update is a single file, `PANOUPD.BIN`, which carries the FPGA bitstream
-and the firmware together with a version string and build date.  Build one
-with `make update` in the top level directory (after building the bitstream
-and the firmware), or directly:
+and the firmware together with a version string and build date.
+
+There is no need to build it yourself:
+
+* **Releases:** download `PANOUPD.BIN` from the
+  [latest release](https://github.com/skiphansen/pano_z80/releases/latest).
+* **Any other commit:** open its run of the
+  [Build workflow](https://github.com/skiphansen/pano_z80/actions/workflows/build.yml)
+  and download the `pano_z80-...` artifact, a zip file with `PANOUPD.BIN` in
+  it.  GitHub asks you to log in for that, and deletes artifacts after 90 days.
+
+Both also have the separate `pano_top.bit` and `firmware.bin`, for installing
+with a [JTAG programmer](#programming-the-pano-flash-using-xc3sprog).
+
+To build one from your own sources use `make update` in the top level directory
+(after building the bitstream and the firmware), or directly:
 
 ```
 tools/mkupdate.py -o PANOUPD.BIN --bit xilinx/work/pano_top.bit \
@@ -610,6 +623,25 @@ Run "Make prog_fpga" to just flash the current .bit file into the SPI flash.
 
 Run "Make prog_all" from the top level directory to flash the current .bit file
 and RISC-V firmware.
+
+### Automatic builds and releases
+
+GitHub builds the firmware, runs the tests that need no Pano and packs
+`PANOUPD.BIN` for every push and pull request (`.github/workflows/build.yml`).
+ISE does not run there, so the bitstream is the committed
+`xilinx/work/pano_top.bit`.  After a change to the FPGA sources rebuild and
+commit that file; until then the build warns that it is out of date.
+
+To make a release push a tag that starts with `v`:
+
+```
+git tag v1.0
+git push origin v1.0
+```
+
+The tag becomes the version the firmware shows (23 characters at most).  A tag
+with a `-` in it, like `v1.0-rc1`, makes a pre-release.  A release is refused if
+the bitstream is out of date.
 
 ### RISC-V firmware debugging
 
