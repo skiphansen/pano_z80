@@ -31,6 +31,7 @@
  */
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdlib.h>
 
 #include "string.h"
 #include "misc.h"
@@ -225,6 +226,9 @@ static void ApplyLine(char *Line)
          gCapsLockSwap = 0;
       }
    }
+   else if(WordIs(Key, "LogFlags")) {
+      gLogFlags = (int) strtol(Value,NULL,16);
+   }
 }
 
 /* Apply the text of a settings file.  Text[Len] must be writable. */
@@ -286,7 +290,8 @@ int SettingsSave(void)
                   "language=%s\r\n"
                   "rtc=%s\r\n"
                   "sound=%s\r\n"
-                  "z80speed=%s\r\n",
+                  "z80speed=%s\r\n"
+                  "LogFlags=0x%x\r\n",
                   gColors[gColor].Key,
                   gCharsetKeys[vt100_get_charset()],
                   gCapsLockSwap ? "ctrl" : "capslock",
@@ -295,7 +300,8 @@ int SettingsSave(void)
                   LanguageKey(LanguageGet()),
                   gRtcOn ? "on" : "off",
                   SoundGet() ? "on" : "off",
-                  Speed);
+                  Speed,
+                  gLogFlags);
    if(Len <= 0 || Len >= (int) sizeof(Text)) {
       return -1;
    }
@@ -378,6 +384,41 @@ void SwapDiskMenu(void)
    LeaveMenu(SwapDialog());
 }
 
+static void PrintEnable(int Enabled)
+{
+   ALOG_R("%sabled\n",Enabled ? "en" : "dis");
+}
+
+
+static void PrintLogTarget(int Flags)
+{
+   const char *Which = NULL;
+
+   switch(Flags & LOG_BOTH) {
+      case LOG_BOTH:
+         Which = "monitor and serial port";
+         break;
+
+      case LOG_MONITOR:
+         Which = "monitor";
+         break;
+
+      case LOG_SERIAL:
+         Which = "serial port";
+         break;
+
+      default:
+         break;
+   }
+
+   if(Which != NULL) {
+      ALOG_R("      to %s\n",Which);
+   }
+   else {
+      ALOG_R("      disabled\n");
+   }
+}
+
 static void DrawMenu(void)
 {
    ALOG_R(ANSI_HOME ANSI_CLS);
@@ -406,6 +447,15 @@ static void DrawMenu(void)
          ALOG_R("  9  Z80 speed            %d MHz\n", Z80SpeedGet());
       }
    }
+   ALOG_R("  C  CP/M Serial out      ");
+   PrintEnable(gLogFlags & LOG_CPM);
+
+   ALOG_R("  L  Debug logging  ");
+   PrintLogTarget(gLogFlags);
+
+   ALOG_R("  V  Verbose logging");
+   PrintLogTarget(gLogFlags >> LOG_VERBOSE_SHIFT);
+
    ALOG_R("\n");
    ALOG_R("  D  Swap a disk image\n");
    ALOG_R("  U  Update firmware and bitstream from the USB drive\n");
@@ -520,6 +570,29 @@ void SetupMenu(void)
                Done = true;
             }
             break;
+
+         case 'c':
+         case 'C':
+            gLogFlags ^= LOG_CPM;
+            break;
+
+         case 'l':
+         case 'L': {
+            int Temp = (gLogFlags + 1) & LOG_BOTH;
+
+            gLogFlags &= ~LOG_BOTH;
+            gLogFlags |= Temp;
+            break;
+         }
+
+         case 'v':
+         case 'V': {
+            int Temp = ((gLogFlags >> LOG_VERBOSE_SHIFT) + 1) & LOG_BOTH;
+
+            gLogFlags &= ~(LOG_BOTH << LOG_VERBOSE_SHIFT);
+            gLogFlags |= (Temp << LOG_VERBOSE_SHIFT);
+            break;
+         }
 
          default:
             break;

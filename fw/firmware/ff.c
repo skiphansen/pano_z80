@@ -4053,7 +4053,7 @@ FRESULT f_sync (
             }
          }
       }
-   VLOG("returning %d\n",res);
+//   VLOG("returning %d\n",res);
 
    LEAVE_FF(fs, res);
 }
