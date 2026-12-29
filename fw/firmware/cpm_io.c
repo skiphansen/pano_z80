@@ -45,7 +45,6 @@
 #include "fwinfo.h"
 
 // #define DEBUG_LOGGING
-// #define LOG_TO_BOTH
 // #define VERBOSE_DEBUG_LOGGING
 #include "log.h"
 
@@ -383,6 +382,9 @@ void HandleIoOut(uint8_t IoPort,uint8_t Data)
    switch(IoPort) {
       case 1:  // console data
          vt100_putc(Data);
+         if(gLogFlags & LOG_CPM) {
+            UartPutc(Data);
+         }
          break;
 
       case 13: // FDC command
@@ -792,7 +794,13 @@ void SerialPoll()
       if(!(Data & UART_RX_VALID)) {
          break;
       }
-      usb_kbd_inject((char) Data);
+      if(((char) Data) == 0x1c) {
+      // Use control '\' for F12 for now
+         gFunctionRequest = 12;
+      }
+      else {
+         usb_kbd_inject((char) Data);
+      }
    }
 }
 
@@ -801,6 +809,10 @@ void LogPutc(char c,void *arg)
    int LogFlags = (int) arg;
 
    if(!(LogFlags & LOG_DISABLED)) {
+      if(LogFlags & LOG_IS_VERBOSE) {
+      // Shift LOG_SERIAL_VERBOSE & LOG_MONITOR_VERBOSE into position
+         LogFlags >>= LOG_VERBOSE_SHIFT;
+      }
       if(LogFlags & LOG_SERIAL) {
          UartPutc(c);
       }
@@ -824,7 +836,7 @@ void PrintfPutc(char c)
 }
 
 #ifndef LOGGING_DISABLED
-void LogHex(char *LogFlags,void *Data,int Len)
+void LogHex(int LogFlags,void *Data,int Len)
 {
    int i;
    uint8_t *cp = (uint8_t *) Data;

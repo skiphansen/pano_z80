@@ -37,8 +37,6 @@
 #include "setup.h"
 #include "sound.h"
 
-// #define LOG_TO_SERIAL
-// #define LOG_TO_BOTH
 // #define DEBUG_LOGGING
 // #define VERBOSE_DEBUG_LOGGING
 #include "log.h"
@@ -56,6 +54,7 @@ DWORD gBootImageLen;
 #define F_SETUP              12  // F12
 unsigned char gFunctionRequest;
 unsigned char gInFunctionKey;   // guard: prevent re-entrant F-key dispatch
+int gLogFlags = LOG_DEFAULT;
 
 void LoadInitProg(void);
 void HandleFunctionKey(int Function);
