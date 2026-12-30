@@ -258,6 +258,17 @@ void usb_kbd_inject(char data)
    usb_kbd_put_queue(data);
 }
 
+/* test if the queue is full: a character put in it now would be lost */
+int usb_kbd_full(void)
+{
+   int Next = usb_in_pointer + 1;
+
+   if(Next == USB_KBD_BUFFER_LEN) {
+      Next = 0;
+   }
+   return Next == usb_out_pointer;
+}
+
 /* test if a character is in the queue */
 int usb_kbd_testc(void)
 {

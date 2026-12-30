@@ -37,8 +37,6 @@
 #include "setup.h"
 #include "sound.h"
 
-// #define LOG_TO_SERIAL
-// #define LOG_TO_BOTH
 // #define DEBUG_LOGGING
 // #define VERBOSE_DEBUG_LOGGING
 #include "log.h"
@@ -56,6 +54,7 @@ DWORD gBootImageLen;
 #define F_SETUP              12  // F12
 unsigned char gFunctionRequest;
 unsigned char gInFunctionKey;   // guard: prevent re-entrant F-key dispatch
+int gLogFlags = LOG_DEFAULT;
 
 void LoadInitProg(void);
 void HandleFunctionKey(int Function);
@@ -213,6 +212,7 @@ void main()
       }
 
       do {
+         SerialPoll();  // its FIFO is short, and this loop can take a while
          IoState = z80_io_state;
 
          if(LastIoState != IoState) {
@@ -336,6 +336,7 @@ void IdlePoll()
    rtc_poll();
    SoundPoll();
    usb_event_poll();
+   SerialPoll();
    if(gWriteFlushTimeout != 0 && ticks_ms() >= gWriteFlushTimeout) {
       gWriteFlushTimeout = 0;
       FlushWriteCache();

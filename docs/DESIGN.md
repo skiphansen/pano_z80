@@ -40,7 +40,7 @@ flowchart LR
             BUS{{"Address decode<br/>and read mux"}}
             IRAM["picosoc_mem<br/>8 KB RAM (stack)"]
             GPIO["GPIO registers"]
-            UART["simple_uart<br/>transmit only"]
+            UART["simple_uart"]
         end
 
         subgraph FLASHP["Flash path"]
@@ -78,7 +78,7 @@ flowchart LR
     RV <--> BUS
     BUS <--> IRAM
     BUS <--> GPIO
-    BUS --> UART
+    BUS <--> UART
     BUS <-->|port B| ZMEM
     BUS <--> CPMIO
     BUS <--> CACHE
@@ -99,6 +99,7 @@ flowchart LR
     GPIO -->|USB reset| USB
     VMIX --> MON
     UART -->|TXD on VGA SDA pin| MON
+    MON -->|RXD on VGA SCL pin| UART
     BEEP -->|I2S| CODEC
     GPIO <-->|I2C, bit-banged| CODEC
     GPIO --> LED
@@ -126,7 +127,7 @@ Clock generation and the MIG's reset and calibration logic
 | USB bridge | `fpga/usb_picorv_bridge.v` | Turns bus accesses into ISP1760 read and write cycles on a 16-bit bus. |
 | Video | `fpga/vga_mixer.v`, `vga_timing.v`, `vga_font.v`, `dualport_ram.v` | 640 x 480 text display with 8 x 16 characters. Bit 8 of a cell selects inverse video. |
 | Sound | `fpga/audio_beeper.v` | Turns the beeper bit into an I2S stream for the codec. |
-| UART | `fpga/simple_uart.v` | 115200 baud debug output on the VGA connector's SDA pin. |
+| UART | `fpga/simple_uart.v` | 921600 baud. Transmits on the VGA connector's SDA pin; receives on its SCL pin into a 16 character FIFO. |
 
 `vga_mixer` still contains the Game Boy picture input of VerilogBoy, the
 project this one is derived from. It is tied off in `pano_top`.
@@ -164,7 +165,7 @@ Reset is released in stages:
 | Address | Size | Contents |
 |---|---|---|
 | `0x03000000` | 256 B | GPIO registers |
-| `0x03000100` | 4 B | UART transmit |
+| `0x03000100` | 4 B | UART. Write: transmit bits 7:0. Read: received character in bits 7:0, valid if bit 8 is set |
 | `0x03000200` | 64 B used | `cpm_io` registers |
 | `0x04000000` | 512 KB | USB host controller |
 | `0x05000000` | 256 KB | Z80 RAM, one Z80 byte per 32-bit word |
@@ -282,7 +283,7 @@ with its data in SDRAM and its stack in internal RAM.
 5. Copy the first 128-byte sector of the boot disk to Z80 address 0, or all of
    `BOOT.IMG` if that was selected as the boot image.
 6. Release the Z80 from reset. If the clock is enabled, ask for the time.
-7. Enter the main loop: poll USB, run timers and function keys, and serve Z80 I/O.
+7. Enter the main loop: poll USB and the UART, run timers and function keys, and serve Z80 I/O.
 
 ### Updating the flash
 
@@ -301,7 +302,7 @@ word boundary. `tools/check_ramtext.py` checks both on every build. The
   width.
 - **I/O is polled.** A long-running firmware operation delays any Z80 access to
   a firmware-handled port, and the USB interrupt line is not used.
-- **The UART is blocking.** The RISC-V stalls until each character is sent, so
+- **UART transmit is blocking.** The RISC-V stalls until each character is sent, so
   heavy serial logging slows the system down.
 
 ## Source tree
@@ -313,6 +314,7 @@ word boundary. `tools/check_ramtext.py` checks both on every build. The
 | `fw/firmware/` | RISC-V firmware, with host-side tests in `test/` |
 | `fw/z80/` | CP/M BIOS and boot sources, disk images |
 | `sim/audio/` | Simulation of the sound and Z80 speed logic |
+| `sim/uart/` | Simulation of the UART |
 | `sim/flashupdate/` | Simulation of the flash update code on the real RTL |
 | `docs/` | This document and the block diagram PDF |
 | `tools/` | Update image builder and other build helpers |

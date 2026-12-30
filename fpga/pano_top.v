@@ -71,8 +71,8 @@ module pano_top #(
     output wire VGA_VSYNC,
     output wire VGA_HSYNC,
     output wire VGA_BLANK_B,
-    inout  wire VGA_SCL,
-    inout  wire VGA_SDA,
+    input  wire VGA_SCL,        // UART receive data
+    inout  wire VGA_SDA,        // UART transmit data
     output wire [7:0] VGA_R,
     output wire [7:0] VGA_G,
     output wire [7:0] VGA_B,
@@ -558,7 +558,7 @@ module pano_top #(
     
     // Memory Map
     // 03000000 - 03000100 GPIO          See description below
-    // 03000100 - 03000100 UART          (4B)
+    // 03000100 - 03000100 UART          (4B, write: transmit, read: receive)
     // 03000200 - 030002FF Z80 I/O       (256B)
     // 04000000 - 04080000 USB           (512KB)
     // 05000000 - 0503FFFF Z80 RAM       (256KB, data in low byte only)
@@ -639,7 +639,8 @@ module pano_top #(
     end
     
     wire uart_ready;
-    assign mem_ready = uart_ready || ddr_ready_buf || usb_ready || spi_ready || default_ready;
+    wire uart_rready;
+    assign mem_ready = uart_ready || uart_rready || ddr_ready_buf || usb_ready || spi_ready || default_ready;
     
     reg mem_valid_last;
     always @(posedge clk_rv) begin
@@ -716,13 +717,20 @@ module pano_top #(
     // UART
     // ----------------------------------------------------------------------
     
+    // Write: transmit bits 7:0.  Read: bits 7:0 are the next received
+    // character if bit 8 is set, otherwise nothing has been received.
+    wire [8:0] uart_rdata;
     simple_uart simple_uart(
         .clk(clk_rv),
         .rst(!rst_rv),
-        .wstrb(uart_valid),
+        .wstrb(uart_valid && (mem_wstrb != 0)),
         .ready(uart_ready),
         .dat(mem_wdata[7:0]),
-        .txd(LED_BLUE)
+        .txd(VGA_SDA),
+        .rstrb(uart_valid && (mem_wstrb == 0)),
+        .rready(uart_rready),
+        .rdat(uart_rdata),
+        .rxd(VGA_SCL)
     );
 
     // GPIO
@@ -775,7 +783,9 @@ module pano_top #(
                     //          and the block mosaic glyphs C0-CF, D0
                     //   bit 1: sound (the beeper on port 32h, the codec's
                     //          I2S lines) and the Z80 speed register
-                    4'd13: gpio_rdata <= 32'h46540003;
+                    //   bit 2: UART receiver (with an older bitstream, a
+                    //          read of the UART transmits a character)
+                    4'd13: gpio_rdata <= 32'h46540007;
                     4'd14: gpio_rdata <= 32'h42494431;
                     4'd15: gpio_rdata <= BUILD_ID;
                 endcase
@@ -808,7 +818,8 @@ module pano_top #(
         addr_in_usb ? usb_rdata : (
         addr_in_spi ? spi_rdata : (
         addr_in_spicfg ? spicfg_rdata : (
-        32'hFFFFFFFF))))))));
+        addr_in_uart ? {23'b0, uart_rdata} : (
+        32'hFFFFFFFF)))))))));
 
     // ----------------------------------------------------------------------
     // VGA Controller
@@ -852,16 +863,16 @@ module pano_top #(
     assign VGA_VSYNC = vga_vs;
     assign VGA_HSYNC = vga_hs;
     
-    assign VGA_SDA = 1'bz;
-    //assign VGA_SCL = 1'bz;
-    
     wire vram_wea = (vram_valid && (mem_wstrb != 0)) ? 1'b1 : 1'b0;
     
     // One word per character cell: the glyph in bits 7:0, bit 8 shows the
     // cell in inverse video.  (This memory is built from LUTs - the block
     // RAMs are all taken - so the ninth bit costs a few hundred of those.)
     wire [8:0] vram_dout;
-    wire [11:0] rd_addr = dbg_y * 80 + dbg_x;
+    // dbg_y * 80 + dbg_x.  Written with adders because the hardware multiplier
+    // is too slow here: the address has half a clock to get through the RAM.
+    wire [7:0] dbg_y_x5 = {1'b0, dbg_y, 2'b00} + {3'b000, dbg_y};
+    wire [11:0] rd_addr = {dbg_y_x5, 4'b0000} + {5'b00000, dbg_x};
     dualport_ram #(.WIDTH(9)) vram(
         .clka(clk_rv),
         .wea(vram_wea),
@@ -927,7 +938,7 @@ module pano_top #(
     
     // ----------------------------------------------------------------------
     // LED 
-//    assign LED_BLUE = !led_blue;
+    assign LED_BLUE = !led_blue;
     assign LED_RED = !led_red;
     assign LED_GREEN = !led_green;
     
