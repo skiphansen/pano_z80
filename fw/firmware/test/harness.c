@@ -139,6 +139,7 @@ int main(int argc, char **argv) {
             { struct bit_info info; accepted += ParseBitstream(m, len, &info); }
             free(m);
          }
+         free(orig);
          fprintf(stderr, "fuzz: 200000 mutated bitstreams parsed, %d accepted, no memory errors\n", accepted);
          return 0;
       }
