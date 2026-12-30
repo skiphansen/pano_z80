@@ -127,7 +127,7 @@ Clock generation and the MIG's reset and calibration logic
 | USB bridge | `fpga/usb_picorv_bridge.v` | Turns bus accesses into ISP1760 read and write cycles on a 16-bit bus. |
 | Video | `fpga/vga_mixer.v`, `vga_timing.v`, `vga_font.v`, `dualport_ram.v` | 640 x 480 text display with 8 x 16 characters. Bit 8 of a cell selects inverse video. |
 | Sound | `fpga/audio_beeper.v` | Turns the beeper bit into an I2S stream for the codec. |
-| UART | `fpga/simple_uart.v` | 921600 baud. Transmits on the VGA connector's SDA pin; receives on its SCL pin into a 16 character FIFO. The firmware treats received characters as keyboard input. |
+| UART | `fpga/simple_uart.v` | 921600 baud. Transmits on the VGA connector's SDA pin; receives on its SCL pin into a 16 character FIFO. |
 
 `vga_mixer` still contains the Game Boy picture input of VerilogBoy, the
 project this one is derived from. It is tied off in `pano_top`.

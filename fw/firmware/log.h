@@ -21,10 +21,6 @@
 #ifndef _LOG_H_
 #define _LOG_H_
 
-// By default logging is sent to the screen only.  It can also be sent to the
-// serial port by defining LOG_TO_BOTH or it can be sent
-// to the serial port ONLY by defining LOG_TO_SERIAL
-
 // By default only ALOG/ALOG_R (Always log) and ELOG/ELOG_R (Error log) are
 // enabled.  These can be disabled by definining LOGGING_DISABLED.
 

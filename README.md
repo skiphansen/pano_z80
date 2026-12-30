@@ -2,22 +2,20 @@
 ![Pano](./assets/pano.png) 
 
 This project creates a Z80 based computer from a Panologic thin client by 
-loading a new bit image into the Pano FPGA, no other modifications are needed.
+loading a new bit image into the Pano FPGA, no soldering is required!
 
 Features:
-
 - 25Mhz Z80 with 64K RAM
 - USB keyboard and VGA monitor for console 
 - USB flash drive provides storage of multiple Floppy and hard disks images
-- Compatible with disk images created for the [z80pack](https://www.autometer.de/unix4fun/z80pack/) project
-- Compatible with disk images created for the [Multicomp](http://searle.wales//Multicomp/cpm/fpgaCPM.html) project
+- Compatible with disk images created for the [z80pack](https://www.icl1900.co.uk/unix4fun/z80pack/) project
+- Compatible with disk images created for the [Multicomp](http://searle.x10host.com/Multicomp/index.html) project
 - ANSI support for keyboard and monitor
 - Function key selection of retro green or amber screen, or normal screen modes
 - Function key selection of national character sets (US ASCII, German DIN 66003)
 - Function key selection of retro or normal control key placement
 - Runtime swapping of disk images from a function key
 - RISC-V I/O co-processor
-- No soldering required!
 
 For a description of how it works internally, including a block diagram of the
 RTL, see the [high level design](docs/DESIGN.md).
@@ -39,24 +37,52 @@ since they were pretty much useless without support.  Even today (Dec
 
 See the Pano Hacker's [WIKI](https://github.com/tomverbeure/panologic-g2/wiki) for more information.
 
+## Support and Community
+
+If you have any questions about this project or Pano hacking in general please 
+join us on [Discord](https://discord.gg/DsxYY4Mxjz) and someone will probably be 
+able to help you or at least sympathize.
+
+If you find bug or have a feature request please feel free to create 
+an [issue](https://github.com/skiphansen/pano_z80/issues).
+
+## HW Requirements
+
+* A first generation Panologic thin client (G1, the one with a VGA port)
+* A suitable 5 volt power supply
+* A USB keyboard
+* A USB Mass storage device
+* A JTAG programmer to load the bitstream and program code into flash 
+
+> [!NOTE]
+> It **IS** Possible to install pano_z80 without a JTAG programmer see [issue 18](https://github.com/skiphansen/pano_z80/issues/18), 
+> perhaps you can help.
+
+
 ## Project Origins
 
-Tom Verbeure  spent a lot of time reverse engineering the Panologic 
-devices and created an absolute mind blowing raytracing demo that runs on a 
-G1 device.  It was the [Hackaday article](https://hackaday.com/2018/12/07/racing-the-beam-on-a-thin-client-in-fpgas/) article on his project that originally 
-attracted my attention to the Pano hacking scene.  
+The inspiration for this project was Grant Searle's [Multicomp](http://searle.x10host.com/Multicomp/index.html)
+project. I bought an Cyclone II dev board shortly after discovering Grant's
+website, but I never got around to doing anything with it.
+The needed wiring wasn't difficult nor were the parts expensive or hard to find
+but laziness won the day.
+
+Eventually this [Hackaday article](https://hackaday.com/2018/12/07/racing-the-beam-on-a-thin-client-in-fpgas/) 
+on Tom Verbeure's [ray tracer](https://github.com/tomverbeure/rt) 
+caught my eye and I bought a "few" PanoLogic devices and actually started to do
+stuff with them.
 
 Tom's article also got the attention of Wenting Zhang who added support 
 for the G1's SDRAM and USB controller as well as making it possible to 
-execute code on a soft processor directly from the SPI flash.  
+execute code on a soft processor directly from the SPI flash.  This project 
+was derived directly from his [Verilog Boy](https://hackaday.io/project/57660-verilogboy-gameboy-on-fpga) project.
 
-This project was derived directly from his [Verilog Boy](https://hackaday.io/project/57660-verilogboy-gameboy-on-fpga) project.
-
-## Support and Community
-
-If you have any questions about this project or Pano hacking in general please join use on [Discord](https://discord.gg/DsxYY4Mxjz) and someone will probably be able to help you or at least sympathize.
-
-If you find bug or have a feature request please feel free to create an [issue](https://github.com/skiphansen/pano_z80/issues).
+I had initially planned on designing my own I/O system like Grant had and then
+writing a CBIOS to support it.  I couldn't use Grant's CBIOS directly since I
+wanted to use USB flash drives instead of the SD cards that Grant used.  However
+once I discovered the z80pack project I decided to leverage Udo Munk's CBIOS
+by implementing his I/O system design in hardware.  I'm sure this decision
+saved me hundreds of hours of frustration.
 
 ## Disk I/O
 ![ ](./assets/thumb.png  "SanDisk Cruzer")
@@ -76,9 +102,12 @@ a USB keyboard.  A sufficient subset of the ANSI cursor positioning escape
 sequences have been implemented to support CP/M programs such as WordStar and 
 WordMaster.
 
-Characters are displayed as green on black again to match legacy monochrome 
-monitors.   To provide a closer match to keyboard layouts that were common in 
-the 70's and early 80's the caps lock and left control keys are swapped.
+By default characters are displayed as green on black to match legacy monochrome 
+monitors.  To provide a closer match to keyboard layouts that were common in 
+the 70's and early 80's the caps lock and left control keys are swapped by default.
+
+The default screen colors and control key handling can be changed in the setup
+menu.
 
 The keys in the numeric keyboard and function keys F1..F4 generate appropriate 
 ANSI escape sequences for programs that might support them. None of the other 
@@ -94,7 +123,7 @@ on black, black on white, or amber on black.
 
 F7 is used to reset Z80 processor.
 
-F12 brings up the setup menu.  It has the settings - screen colour,
+The F12 function key brings up the setup menu.  It has the settings - screen colour,
 character set, what the Caps Lock key does, the terminal emulation, the
 keyboard layout, the language, the real time clock, sound and the Z80's
 speed - and the less frequent actions (swap a disk image, update from the USB drive, reset the
@@ -115,11 +144,9 @@ The settings are kept in a small text file in the root of the USB drive,
     sound=on             (on or off)
     z80speed=4           (full, or the Z80's clock in MHz, 1 to 24)
 
-The file is rewritten whenever a setting is changed, from the menu or with
-F5 or F6.  It can also be edited on a PC; anything the firmware does not
-understand in it is ignored.  Without the file everything is as it was before
-there were settings: green on black, US ASCII, Caps Lock and Ctrl swapped,
-VT100, US keyboard, English, RTC on, sound on, the Z80 at full speed.
+The file is rewritten whenever a setting is changed.
+It can also be edited on a PC; anything the firmware does not
+understand in it is ignored.  
 
 The real time clock has no battery, so with the RTC on the firmware asks for
 the date and time at every power-on.  Turn it off if nothing you run reads the
@@ -213,15 +240,20 @@ the USB drive, without a JTAG programmer.  See
 
 ## Serial port
 
-The Pano has a serial port on the VGA connector: 921600 baud, 8N1, 3.3 volt
-levels, transmit on pin 12 (SDA) and receive on pin 15 (SCL).  The firmware's
-messages are sent to it.  Characters it receives are treated as if they had
-been typed on the USB keyboard, by CP/M as well as by the firmware's prompts
-and menus.  The function keys are only available on the USB keyboard, and the
-output of CP/M programs only goes to the monitor.
+The serial port is primarily used for debugging but it can also be used
+as a parallel console to the screen and keyboard. The setup menu is used
+to enable/disable 3 classes of data.
 
-Receiving needs a bitstream that has it (built from this source).  There is no
-flow control, so characters can be lost when a lot of text is sent at once.
+1. Debug logging.
+1. Verbose debug logging.
+1. CP/M console output.
+
+The baudrate is 921600 N/8/1.  This baudrate was chosen to minimize
+the timing impact of verbose debug logging as much as is practical. While
+the chosen baudrate is unusual it is widely supported.
+
+All received data is passed to CP/M with the exception of ```ctrl-\``` which invokes
+the setup menu.
 
 ## Updating from USB
 
@@ -309,15 +341,11 @@ logic: the codec's I2S stream, port 32h and the Z80 clock enable.
 `fw/firmware/test` runs the update menu's validation logic natively against good
 and deliberately damaged images.
 
-## HW Requirements
+## Software Requirements for Installation
 
-* A first generation Panologic thin client (G1, the one with a VGA port)
-* A suitable 5 volt power supply
-* A USB keyboard
-* A USB Mass storage device
-* A JTAG programmer to load the bitstream and program code into flash
-
-## Software Requirements
+> [!NOTE]
+> It **IS** Possible to install pano_z80 without a JTAG programmer see [issue 18](https://github.com/skiphansen/pano_z80/issues/18), 
+> perhaps you can help.
 
 To program the supplied binary files you use either [xc3sprog](http://xc3sprog.sourceforge.net/)
 or iMPACT included with Xilinx ISE 14.7.  
@@ -366,9 +394,6 @@ different devices and they all work, but they were are all "Bulk/Bulk/Bulk"
 type devices at the low level.  "Control/Bulk" and "Control/Bulk/Interrupt" 
 type devices also exist, but I haven't found any to test with.
 
-If you have problems please try the usb_interrupt_support development branch
-and send feedback via https://github.com/skiphansen/pano_z80/discussions.
-
 If a flash drive isn't recognized or doesn't work try a different one.
 
 If you are worried about compatibility the specific device I'm using
@@ -380,7 +405,8 @@ Unlike more modern operating systems the disk layout is not written to
 the media itself, it's hardcoded in the CBIOS.  Hence drive mappings are 
 defined by the image that is used to boot CP/M.  
 
-Disk images created for either the [z80pack](https://www.autometer.de/unix4fun/z80pack/) or [Multicomp](http://searle.wales//Multicomp/cpm/fpgaCPM.html) projects or a mix of both can be used.
+Disk images created for either the [z80pack](https://www.icl1900.co.uk/unix4fun/z80pack/) or 
+[Multicomp](http://searle.x10host.com/Multicomp/index.html) projects or a mix of both can be used.
 There are a huge number of disk images are available for download from the 
 z80pack project web page.  I've also found a couple of Multicomp images that 
 contain massive collections of CP/M software. 
@@ -628,37 +654,11 @@ and RISC-V firmware.
 
 ### RISC-V firmware debugging
 
-The RTL hardware includes a UART which can be used for debug output while 
-debugging RISC-V firmware.  It is on the VGA connector, see 
-[Serial port](#serial-port).  A 3.3V compatible serial port is needed.
+The RTL hardware includes a UART which can be used as a CP/M console as well
+as debug logging.
 
 The log.h header includes several macros to make debugging easier.  Please refer
 to the source for details.
-
-## History
-The inspiration from this project was Grant Searle's [Multicomp](http://searle.wales//Multicomp/)
-project. I bought an Cyclone II dev board shortly after discovering Grant's
-web site a few years ago, but I never got around to doing anything with it.
-The needed wiring wasn't difficult nor were the parts expensive or hard to find
-but laziness won the day.
-
-Last year Tom Verbeure's ray tracer [project](https://github.com/tomverbeure/rt) 
-caught my eye and I bought a "few" PanoLogic devices and actually started to do
-stuff with them.
-
-The Pano devices have a huge potential as a hobbyist device but it's also a
-steep hill to climb.  Luckily I didn't have to climb it alone or my Pano would
-probably also be sitting around untouched.
-
-I had initially planned on designing my own I/O system like Grant had and then
-writing a CBIOS to support it.  I couldn't use Grant's CBIOS directly since I
-wanted to use USB flash drives instead of the SD cards that Grant used.  However
-once I discovered the z80pack project I decided to leverage Udo Munk's CBIOS
-by implementing his I/O system design in hardware.  I'm sure this decision
-saved me hundreds of hours of frustration.
-
-If you build/use/modify this project I'd enjoy hearing about it.  You can find 
-my email address in the git log.  
 
 ## Acknowledgement and Thanks
 
@@ -692,11 +692,6 @@ This project also uses code from several other projects including:
 - The [Unofficial CP/M Web site](http://www.cpm.z80.de/)
 - The [Retrocomputing Archive](http://www.retroarchive.org/)
 - Schron.ch [OPERATING SYSTEMS (8 BIT, CP/M AND SIMILAR)](https://schorn.ch/altair_4.php)
-
-
-## Pano Links
-
-Links to other Panologic information can be found on the [Pano Hacker's Wiki](https://github.com/tomverbeure/panologic-g2/wiki#community)
 
 ## LEGAL 
 
@@ -762,4 +757,4 @@ Wenting further acknowledged the following:
 
 >If you use this material in any way a reference to the author (me :-) ) 
 will be appreciated.
-
+    
